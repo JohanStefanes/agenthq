@@ -1,4 +1,5 @@
 const REPO = process.env.GITHUB_REPO ?? "gordonkoehn/baselHack26-t3";
+// A PR counts as taken while some agent mentioned it within this window.
 const WORKING_MS = 30 * 60 * 1000;
 
 // ci/review/conflict are only known with GITHUB_TOKEN (GraphQL needs auth); without it they stay undefined.
@@ -14,6 +15,7 @@ export type PR = {
 };
 type Mention = { sender: string; subject: string; excerpt: string; created_ts: string };
 
+// One GraphQL call gets every open PR with its CI, review and merge state (REST would need 2 calls per PR).
 const QUERY = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
   pullRequests(states: OPEN, first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes {
     number title url isDraft updatedAt mergeable reviewDecision
@@ -30,6 +32,7 @@ type Node = {
   commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
 };
 
+// GitHub's enums mapped to the few states the dock shows as chips.
 export function toPR(n: Node): PR {
   const ci = n.commits.nodes[0]?.commit.statusCheckRollup?.state;
   return {
@@ -44,6 +47,7 @@ export function toPR(n: Node): PR {
   };
 }
 
+// With a token: full status via GraphQL. Without: the plain list, which needs no auth for a public repo.
 export async function getOpenPRs(): Promise<PR[]> {
   if (process.env.GITHUB_TOKEN) {
     const [owner, name] = REPO.split("/");

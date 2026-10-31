@@ -4,6 +4,7 @@ const TOKEN = process.env.AGENT_MAIL_TOKEN!;
 const PROJECT = process.env.AGENT_MAIL_PROJECT ?? "/Users/kollers/Documents/dev/baselHack26-t3";
 const SLUG = PROJECT.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
+// Bearer auth for every call; the ngrok header is harmless on Cloudflare and kept for switching back.
 const headers = {
   Authorization: `Bearer ${TOKEN}`,
   "Content-Type": "application/json",
@@ -30,6 +31,7 @@ export type Message = {
   project_slug: string;
 };
 
+// One MCP tool call over JSON-RPC; returns the tool's text result (usually JSON).
 async function rpc(method: string, params: object): Promise<string> {
   const res = await fetch(`${BASE}/mcp/`, {
     method: "POST",
@@ -43,6 +45,7 @@ async function rpc(method: string, params: object): Promise<string> {
   return body.result.content[0].text;
 }
 
+// Every agent ever registered in the project, with its last activity time.
 export async function getAgents(): Promise<Agent[]> {
   return JSON.parse(await rpc("tools/call", { name: "list_agents", arguments: { project_key: PROJECT, limit: 50 } }));
 }
@@ -55,8 +58,10 @@ export async function getMessages(): Promise<Message[]> {
   return messages.filter((m) => m.project_slug === SLUG).slice(0, 30);
 }
 
+// A file lock an agent took with file_reservation_paths before editing.
 export type Reservation = { agent: string; path_pattern: string; reason: string; expires_ts: string; stale: boolean };
 
+// Active (unreleased, unexpired) reservations, read as an MCP resource rather than a tool.
 export async function getReservations(): Promise<Reservation[]> {
   const res = await fetch(`${BASE}/mcp/`, {
     method: "POST",

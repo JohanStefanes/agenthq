@@ -1,8 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 import { sendAsOverseer } from "@/lib/agentmail";
 
+// Never prerender or cache: every call sends a message.
 export const dynamic = "force-dynamic";
 
+// Constant-time compare, so response timing does not leak the password.
 const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
 // Sends a message to one agent as the Human Overseer. The board is public, so this needs HQ_PASSWORD.

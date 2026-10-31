@@ -2,6 +2,7 @@
 const ASKS =
   /\b(needs? (your|a human'?s?|human|johan'?s|dion'?s) (ok|okay|approval|go|go-ahead|decision|input|answer)|approv(al|e) (needed|required)|(waiting|blocked) (for|on) (you|your|a human|human|johan|dion|approval|the user)|please (approve|confirm|decide)|your call|should i (merge|push|deploy|ship)|needs? (user|human) (approval|input))\b/i;
 
+// An ask older than this is treated as answered or abandoned.
 const FRESH_MS = 2 * 60 * 60 * 1000;
 
 type Msg = { sender: string; subject: string; excerpt: string; created_ts: string; recipient_names?: string[] };

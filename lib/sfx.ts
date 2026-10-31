@@ -12,10 +12,12 @@ const TUNES = {
 
 export type Sound = keyof typeof TUNES;
 
+// Kept in the module, so every sound call checks it without passing it around.
 export function setMuted(value: boolean) {
   muted = value;
 }
 
+// Plays a tune as square-wave beeps, one note after another.
 export function sfx(sound: Sound) {
   if (muted || typeof window === "undefined") return;
   try {

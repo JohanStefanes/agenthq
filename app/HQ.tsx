@@ -6,17 +6,21 @@ import type { Owner } from "@/lib/owner";
 import { setMuted, sfx, type Sound } from "@/lib/sfx";
 import type { HQState, Hero, Past } from "@/lib/state";
 
+// Matches the server cache, so polling faster would only return the same data.
 const POLL_MS = 15_000;
+// Team colors from globals.css; unknown owner is grey.
 const FIXED: Record<string, string> = { Johan: "var(--johan)", Dion: "var(--dion)", "?": "var(--other)" };
 // Teammates beyond Johan and Dion get a stable color from their name.
 const color = (o: Owner) => FIXED[o] ?? `hsl(${[...o].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) % 360} 80% 62%)`;
 // The map fills the screen, so its shape varies. Distances and sizes are measured in % of the map height
 // ("h"), and horizontal offsets are converted with the live width/height ratio so nothing stretches.
 const SPEED = 22; // h per second
+// How close (in h) you must stand to talk to something with E.
 const REACH = 6.5;
 const DESIGN = 1.6; // the ratio the layout was drawn at; horizontal offsets below are in % of width at that ratio
 let RATIO = DESIGN; // set on every render from the measured map
 
+// A position on the map in % of its width and height.
 type Point = { left: number; top: number };
 type Me = string; // a teammate's name, or "watch"
 type RoomId = Hero["activity"];
@@ -33,9 +37,11 @@ const PLACES: Record<RoomId, { name: string; icon: string; landmark: string; at:
   resting: { name: "IDLE", icon: "🔥", landmark: "🔥", at: { left: 17, top: 79 }, ground: "#5f7f4f", props: [], blurb: "idle for 15+ minutes" },
   retired: { name: "FINISHED", icon: "🏛️", landmark: "🏛️", at: { left: 64, top: 82 }, ground: "#7d7466", props: ["🏆", "🕯️"], blurb: "done: their session ended over 2 hours ago" },
 };
+// Place ids in drawing order; the town square (planning) is the hub every road starts from.
 const ROOM_IDS = Object.keys(PLACES) as RoomId[];
 const HUB = PLACES.planning.at;
 const BOARD = { left: 66.5, top: 44 };
+// The PR board, centered on BOARD and kept the same shape on any screen.
 const boardRect = () => {
   const width = 11 * (DESIGN / RATIO);
   return { left: BOARD.left - width / 2, top: 33, width, height: 22 };
@@ -47,6 +53,7 @@ const spawn = (who: string): Point => ({ ...(SPAWN[who] ?? { left: 50, top: 62 }
 const SPOTS = 6; // per place; the sign still counts everyone, the longest-idle extras are hidden
 // Offset a point; `left` is in design-width %, scaled to the map's real shape.
 const off = (p: Point, left: number, top: number) => ({ left: p.left + left * (DESIGN / RATIO), top: p.top + top });
+// Clickable props around the campfire, laid out relative to it.
 const CAMP = PLACES.resting.at;
 const props = () => ({
   coffee: { at: off(CAMP, -11, -9), icon: "☕", label: "Grab a coffee" },
@@ -54,12 +61,14 @@ const props = () => ({
   arcade: { at: off(CAMP, 11, -9), icon: "🕹️", label: "Play the leaderboard arcade" },
   flowers: { at: off(CAMP, 11, 10), icon: "🌻", label: "Water the flowers" },
 });
+// Things floating on the sea and the lake.
 const WATER = [
   { at: { left: 96, top: 30 }, icon: "⛵" },
   { at: { left: 97, top: 72 }, icon: "🐋" },
   { at: { left: 38, top: 81 }, icon: "🦆" },
 ];
 
+// Distance in h, with width converted so a circle stays round on a wide screen.
 const dist = (a: Point, b: Point) => Math.hypot((a.left - b.left) * RATIO, a.top - b.top);
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 // Higher on the map is further away, so it is drawn behind. People get +1000 so trees never hide their name tags.
@@ -71,6 +80,7 @@ const road = (to: Point) => {
   const mid = { left: (HUB.left + to.left) / 2 + (to.top - HUB.top) * 0.1, top: (HUB.top + to.top) / 2 - (to.left - HUB.left) * 0.15 };
   return { from: HUB, mid, to };
 };
+// One road from the hub to every other place; trees keep off them.
 const ROADS = ROOM_IDS.filter((id) => id !== "planning").map((id) => road(PLACES[id].at));
 const onRoad = (p: Point) =>
   ROADS.some(({ from, mid, to }) =>
@@ -101,6 +111,7 @@ function makeTrees() {
 
 // Ground is painted pixel by pixel into a tiny canvas and scaled up without smoothing: that is the pixel-art look.
 const GH = 240; // pixels down the map; higher = finer pixels
+// Points along every road, used to paint the dirt paths.
 const ROAD_DOTS = ROADS.flatMap(({ from, mid, to }) =>
   Array.from({ length: 200 }, (_, i) => {
     const t = i / 199;
@@ -108,7 +119,9 @@ const ROAD_DOTS = ROADS.flatMap(({ from, mid, to }) =>
     return { left: u * u * from.left + 2 * u * t * mid.left + t * t * to.left, top: u * u * from.top + 2 * u * t * mid.top + t * t * to.top };
   }),
 );
+// "#rrggbb" to [r, g, b].
 const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+// Painted grounds by width, so a resize back to an earlier shape is instant.
 const painted = new Map<number, ImageData>();
 function paintGround() {
   const GW = Math.round(GH * RATIO);
@@ -151,6 +164,7 @@ function paintGround() {
   painted.set(GW, img);
   return img;
 }
+// The painted ground as a canvas, repainted when the map changes shape.
 function Ground({ ratio }: { ratio: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => canvas.current?.getContext("2d")?.putImageData(paintGround(), 0, 0), [ratio]);
@@ -185,10 +199,13 @@ function Px({ e }: { e: string }) {
   return src ? <img src={src} alt={e} className="px" draggable={false} /> : <>{e}</>;
 }
 
+// CSS position for a point; rounded so server and client render the same string.
 const at = (p: Point, extra?: CSSProperties) => ({ left: `${+p.left.toFixed(2)}%`, top: `${+p.top.toFixed(2)}%`, ...extra }) as CSSProperties;
+// Sets --owner, which tags, borders and chips use for the team color.
 const tint = (o: Owner) => ({ "--owner": color(o) }) as CSSProperties;
 // Whose agent it is, as a small colored chip next to the name.
 const Own = ({ o }: { o: Owner }) => <b className="own">{o === "?" ? "?" : o.toUpperCase()}</b>;
+// "just now", "5m ago", "2h ago".
 function ago(ts: string, now: number) {
   const s = Math.max(0, Math.round((now - Date.parse(ts)) / 1000));
   if (s < 60) return "just now";
@@ -234,10 +251,14 @@ function heroesAt(heroes: Hero[], past: Past[], t: number): Hero[] {
     });
 }
 
+// A short event message in the top-right corner.
 type Toast = { id: number; text: string; owner: Owner };
+// Something the player can walk up to and press E on.
 type Target = { id: string; at: Point; label: string };
+// The RPG text box: who speaks, the lines to type out, links, and the agent to message (if any).
 type Dialog = { portrait: string; name: string; owner: Owner; lines: string[]; links?: { href: string; text: string }[]; agent?: string };
 
+// The whole board: map, player, dialogs, dock. Polls /api/state and turns changes into events.
 export default function HQ({ initial }: { initial: HQState | null }) {
   const [state, setState] = useState(initial);
   const [online, setOnline] = useState(initial !== null);

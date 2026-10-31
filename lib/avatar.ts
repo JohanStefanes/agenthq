@@ -8,6 +8,7 @@ const BY_WORD: Record<string, string> = {
 };
 const FALLBACK = ["🤖", "👾", "🦄", "🐧", "🦝", "🐹", "🦔", "🐞"];
 
+// Same name, same character on every visit: a known noun, else a hash of the name.
 export function avatar(name: string): string {
   const noun = name.match(/[A-Z][a-z]+$/)?.[0].toLowerCase() ?? "";
   if (BY_WORD[noun]) return BY_WORD[noun];

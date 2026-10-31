@@ -6,6 +6,7 @@ import { avatar } from "./avatar";
 import { owner, type Owner } from "./owner";
 import { getOpenPRs, workingOn, type PR } from "./prs";
 
+// Agents seen within this window count as working; after that they rest at the campfire.
 const ACTIVE_MS = 15 * 60 * 1000;
 // Agent Mail never forgets an agent, so one idle this long has almost certainly ended its session.
 const RETIRED_MS = 2 * 60 * 60 * 1000;
@@ -14,6 +15,7 @@ const TOOL: Record<string, string> = { "claude-code": "Claude", codex: "Codex" }
 // "Re: Re: PR #55 ..." -> "PR #55 ..."
 const clean = (subject: string) => subject.replace(/^(re:\s*)+/i, "");
 
+// An agent as the map shows it.
 export type Hero = {
   name: string;
   owner: Owner;
@@ -31,15 +33,21 @@ export type Hero = {
   files: string[]; // file reservations it holds
   stale: boolean; // idle but still holds files: probably a dead session blocking others
 };
+// An open PR plus the agent working on it, if any.
 export type Quest = PR & { hero?: string };
+// One Agent Mail message as the dock's chat shows it.
 export type Chat = { id: number; sender: string; owner: Owner; avatar: string; text: string; body: string; to: string[]; ts: string };
+// A file reservation, trimmed for the FILES tab.
 export type Lock = { agent: string; path: string; reason: string; expires: string };
+// Everything the client needs for one frame of the board.
 export type HQState = { at: string; heroes: Hero[]; quests: Quest[] | null; questError?: string; chat: Chat[]; locks: Lock[] };
+// One message from the day's history, for the replay.
 export type Past = { sender: string; subject: string; excerpt: string; ts: string };
 
 // One fetch from Agent Mail per 15 s, shared by every viewer and tab, instead of one per poll per tab.
 export const getCachedState = unstable_cache(() => getState(), ["hq-state"], { revalidate: 15 });
 
+// Builds the whole board from Agent Mail and GitHub. Use getCachedState from pages and routes.
 export async function getState(): Promise<HQState> {
   const [agents, messages, reservations] = await Promise.all([
     getAgents(),
