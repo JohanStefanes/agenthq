@@ -1,9 +1,10 @@
 import { unstable_cache } from "next/cache";
 import { activity, type Activity } from "./activity";
-import { getAgents, getMessages } from "./agentmail";
+import { asking } from "./attention";
+import { getAgents, getHistory, getMessages, getReservations } from "./agentmail";
 import { avatar } from "./avatar";
 import { owner, type Owner } from "./owner";
-import { getOpenPRs, workingOn } from "./prs";
+import { getOpenPRs, workingOn, type PR } from "./prs";
 
 const ACTIVE_MS = 15 * 60 * 1000;
 // Agent Mail never forgets an agent, so one idle this long has almost certainly ended its session.
@@ -26,16 +27,27 @@ export type Hero = {
   doing: string;
   level: number;
   quests: number[];
+  asks: string | null; // what it is asking a human for, if anything
+  files: string[]; // file reservations it holds
+  stale: boolean; // idle but still holds files: probably a dead session blocking others
 };
-export type Quest = { number: number; title: string; url: string; draft: boolean; updated: string; hero?: string };
+export type Quest = PR & { hero?: string };
 export type Chat = { id: number; sender: string; owner: Owner; avatar: string; text: string; body: string; to: string[]; ts: string };
-export type HQState = { at: string; heroes: Hero[]; quests: Quest[] | null; questError?: string; chat: Chat[] };
+export type Lock = { agent: string; path: string; reason: string; expires: string };
+export type HQState = { at: string; heroes: Hero[]; quests: Quest[] | null; questError?: string; chat: Chat[]; locks: Lock[] };
+export type Past = { sender: string; subject: string; excerpt: string; ts: string };
 
 // One fetch from Agent Mail per 15 s, shared by every viewer and tab, instead of one per poll per tab.
 export const getCachedState = unstable_cache(() => getState(), ["hq-state"], { revalidate: 15 });
 
 export async function getState(): Promise<HQState> {
-  const [agents, messages] = await Promise.all([getAgents(), getMessages()]);
+  const [agents, messages, reservations] = await Promise.all([
+    getAgents(),
+    getMessages(),
+    // Reservations are extra: if they fail, the board still works.
+    getReservations().catch(() => []),
+  ]);
+  const locks: Lock[] = reservations.map((r) => ({ agent: r.agent, path: r.path_pattern, reason: r.reason, expires: r.expires_ts }));
   // GitHub being down or rate-limited should not take the whole board down.
   const prs = await getOpenPRs().catch((e: Error) => e);
   const now = Date.now();
@@ -52,6 +64,7 @@ export async function getState(): Promise<HQState> {
       // Messages come newest first, so the first one an agent sent is what it is doing now.
       const sent = messages.filter((m) => m.sender === a.name);
       const active = now - Date.parse(a.last_active_ts) < ACTIVE_MS;
+      const files = locks.filter((l) => l.agent === a.name).map((l) => l.path);
       return {
         name: a.name,
         owner: owner(a),
@@ -69,6 +82,9 @@ export async function getState(): Promise<HQState> {
         doing: sent[0] ? clean(sent[0].subject) : a.task_description,
         level: 1 + sent.length,
         quests: (quests ?? []).filter((q) => q.hero === a.name).map((q) => q.number),
+        asks: asking(a.name, messages, now),
+        files,
+        stale: !active && files.length > 0,
       };
     }),
     quests,
@@ -84,5 +100,14 @@ export async function getState(): Promise<HQState> {
         to: m.recipient_names ?? [],
         ts: m.created_ts,
       })),
+    locks,
   };
 }
+
+// The day's messages, trimmed to what the replay needs. Fetched only when someone opens the replay.
+export const getCachedHistory = unstable_cache(
+  async (): Promise<Past[]> =>
+    (await getHistory()).map((m) => ({ sender: m.sender, subject: clean(m.subject), excerpt: m.excerpt.slice(0, 200), ts: m.created_ts })),
+  ["hq-history"],
+  { revalidate: 300 },
+);

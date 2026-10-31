@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent } from "react";
+import { activity } from "@/lib/activity";
 import type { Owner } from "@/lib/owner";
 import { setMuted, sfx, type Sound } from "@/lib/sfx";
-import type { HQState, Hero } from "@/lib/state";
+import type { HQState, Hero, Past } from "@/lib/state";
 
 const POLL_MS = 15_000;
 const FIXED: Record<string, string> = { Johan: "var(--johan)", Dion: "var(--dion)", "?": "var(--other)" };
@@ -209,9 +210,33 @@ const save = (key: string, value: string) => {
   } catch {}
 };
 
+// Rebuild what every agent was doing at time t from the day's messages (newest first), same rules as lib/state.ts.
+function heroesAt(heroes: Hero[], past: Past[], t: number): Hero[] {
+  return heroes
+    .filter((h) => Date.parse(h.since) <= t)
+    .map((h) => {
+      const sent = past.filter((m) => m.sender === h.name && Date.parse(m.ts) <= t);
+      const last = sent[0];
+      const idle = t - Date.parse(last?.ts ?? h.since);
+      const active = idle < 15 * 60_000;
+      return {
+        ...h,
+        active,
+        activity: active ? activity(last?.subject ?? "", last?.excerpt ?? "") : idle < 2 * 3600_000 ? "resting" : "retired",
+        lastActive: last?.ts ?? h.since,
+        doing: last?.subject ?? h.doing,
+        level: 1 + sent.length,
+        quests: [],
+        asks: null,
+        files: [],
+        stale: false,
+      };
+    });
+}
+
 type Toast = { id: number; text: string; owner: Owner };
 type Target = { id: string; at: Point; label: string };
-type Dialog = { portrait: string; name: string; owner: Owner; lines: string[]; links?: { href: string; text: string }[] };
+type Dialog = { portrait: string; name: string; owner: Owner; lines: string[]; links?: { href: string; text: string }[]; agent?: string };
 
 export default function HQ({ initial }: { initial: HQState | null }) {
   const [state, setState] = useState(initial);
@@ -230,6 +255,16 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const [measured, setMeasured] = useState(false);
   const [openMsg, setOpenMsg] = useState<number | null>(null);
   const [bigChat, setBigChat] = useState(false);
+  const [tab, setTab] = useState<"prs" | "files">("prs");
+  const [notify, setNotify] = useState(false);
+  const [past, setPast] = useState<Past[] | null>(null);
+  const [replayAt, setReplayAt] = useState(0);
+  const [replayPlaying, setReplayPlaying] = useState(false);
+  const [compose, setCompose] = useState<string | null>(null);
+  const [sendState, setSendState] = useState<{ busy: boolean; error?: string; ok?: boolean }>({ busy: false });
+  const password = useRef("");
+  const notifyRef = useRef(false);
+  notifyRef.current = notify;
   const prev = useRef(initial);
   const stage = useRef<HTMLDivElement>(null);
   const player = useRef<HTMLDivElement>(null);
@@ -250,6 +285,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     setMute(m);
     setMuted(m);
     setCoffee(Number(load("hq.coffee") ?? 0));
+    setNotify(typeof Notification !== "undefined" && Notification.permission === "granted" && load("hq.notify") === "1");
     setMounted(true);
   }, []);
 
@@ -270,7 +306,11 @@ export default function HQ({ initial }: { initial: HQState | null }) {
 
   // Esc closes a dialog for watchers too (players get it in the movement handler).
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setDialog(null);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setDialog(null);
+      setCompose(null);
+    };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, []);
@@ -287,6 +327,15 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     const announce = (a: HQState | null, b: HQState) => {
       if (!a) return;
       const was = new Map(a.heroes.map((h) => [h.name, h.activity]));
+      const asked = new Map(a.heroes.map((h) => [h.name, h.asks]));
+      b.heroes
+        .filter((h) => h.asks && h.asks !== asked.get(h.name))
+        .forEach((h) => {
+          push(`❗ ${h.name} needs you: ${h.asks}`, h.owner, "chime");
+          // A system notification too, so it reaches you in another tab or app.
+          if (notifyRef.current && typeof Notification !== "undefined" && Notification.permission === "granted")
+            new Notification(`${h.name} needs you`, { body: h.asks ?? "", tag: `ask:${h.name}` });
+        });
       b.heroes.forEach((h) => {
         const before = was.get(h.name);
         if (!before || before === h.activity) return;
@@ -342,6 +391,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     const keys = new Set<string>();
     const MOVE = ["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d"];
     const down = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest("input, textarea")) return;
       const k = e.key.toLowerCase();
       if (k === "shift") keys.add(k);
       else if (MOVE.includes(k)) {
@@ -420,6 +470,21 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     return () => clearTimeout(id);
   }, [dialog, typed, text]);
 
+  // Replay: advance two minutes of the day every 100 ms until it reaches now.
+  useEffect(() => {
+    if (!replayPlaying) return;
+    const id = setInterval(
+      () =>
+        setReplayAt((t) => {
+          const next = t + 2 * 60_000;
+          if (next >= Date.now()) setReplayPlaying(false);
+          return Math.min(next, Date.now());
+        }),
+      100,
+    );
+    return () => clearInterval(id);
+  }, [replayPlaying]);
+
   const trees = useMemo(() => {
     RATIO = ratio;
     return makeTrees();
@@ -442,7 +507,9 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const now = clock ?? Date.parse(state.at);
   const hour = new Date(now).getHours();
   const night = hour >= 21 || hour < 7 ? "night" : hour >= 18 ? "dusk" : "day";
-  const heroes = state.heroes;
+  const replaying = past !== null;
+  const heroes = replaying ? heroesAt(state.heroes, past, replayAt) : state.heroes;
+  const firstTs = past?.length ? Date.parse(past[past.length - 1].ts) : now;
   const xp = (o: Owner) => heroes.filter((h) => h.owner === o).reduce((sum, h) => sum + h.level, 0);
 
   const inRoom = (room: RoomId) => heroes.filter((h) => h.activity === room);
@@ -496,7 +563,10 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         portrait: h.avatar,
         name: `${h.name} · ${h.owner === "?" ? "owner unknown" : `${h.owner}'s agent`} · Lv${h.level}`,
         owner: h.owner,
-        lines: h.active
+        lines: [
+          ...(h.asks ? [`❗ I need you: ${h.asks}`] : []),
+          ...(h.stale ? [`🕸️ I've gone quiet but still hold ${h.files.length} file${h.files.length > 1 ? "s" : ""}. Maybe my session died?`] : []),
+          ...(h.active
           ? [
               `Hey${me === h.owner ? " boss" : ""}! ${h.tool} here, ${h.owner}'s agent. I'm at ${PLACES[h.activity].name}, ${PLACES[h.activity].blurb}.`,
               `Right now: ${h.doing}`,
@@ -506,7 +576,10 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             ]
           : h.activity === "retired"
             ? [`My shift is over. My session ended ${ago(h.lastActive, now)}. 🏛️`, `My last words: ${h.doing}`]
-            : [`Zzz… (${h.name} has been resting since ${ago(h.lastActive, now)}.)`, `Last thing on my mind: ${h.doing}`],
+            : [`Zzz… (${h.name} has been resting since ${ago(h.lastActive, now)}.)`, `Last thing on my mind: ${h.doing}`]),
+          ...(h.files.length ? [`🔒 My files: ${h.files.join(", ")}`] : []),
+        ],
+        agent: replaying ? undefined : h.name,
         links: quests.map((q) => ({ href: q.url, text: `#${q.number} ${q.title}` })),
       });
     } else if (id.startsWith("room:")) {
@@ -578,6 +651,69 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     setMuted(!muted);
     save("hq.muted", muted ? "0" : "1");
   };
+  const toggleNotify = async () => {
+    if (notify) {
+      setNotify(false);
+      save("hq.notify", "0");
+      return;
+    }
+    if (typeof Notification === "undefined") return;
+    const ok = (await Notification.requestPermission()) === "granted";
+    setNotify(ok);
+    save("hq.notify", ok ? "1" : "0");
+  };
+  const toggleReplay = async () => {
+    if (replaying) {
+      setPast(null);
+      setReplayPlaying(false);
+      return;
+    }
+    try {
+      const res = await fetch("/api/history", { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const day: Past[] = await res.json();
+      setPast(day);
+      setReplayAt(day.length ? Date.parse(day[day.length - 1].ts) : Date.now());
+      setReplayPlaying(true);
+      setDialog(null);
+    } catch {
+      setToasts((t) => [...t.slice(-2), { id: Date.now(), text: "⏪ Couldn't load the day's history", owner: "?" }]);
+    }
+  };
+  const send = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    password.current = String(f.get("password") ?? "");
+    setSendState({ busy: true });
+    try {
+      const res = await fetch("/api/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ to: compose, subject: f.get("subject"), body: f.get("body"), password: password.current }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error ?? `HTTP ${res.status}`);
+      sfx("coin");
+      setSendState({ busy: false, ok: true });
+      setTimeout(() => {
+        setCompose(null);
+        setSendState({ busy: false });
+      }, 1200);
+    } catch (err) {
+      setSendState({ busy: false, error: (err as Error).message });
+    }
+  };
+  const asking = heroes.filter((h) => h.asks);
+  // Two agents holding files in the same folder are likely to collide.
+  const folder = (p: string) => p.replace(/\/[^/]*$/, "") || p;
+  const lockedBy = new Map<string, Set<string>>();
+  state.locks.forEach((l) => lockedBy.set(folder(l.path), (lockedBy.get(folder(l.path)) ?? new Set()).add(l.agent)));
+  const byAgent = [...new Set(state.locks.map((l) => l.agent))].map((agent) => ({
+    agent,
+    hero: state.heroes.find((h) => h.name === agent),
+    locks: state.locks.filter((l) => l.agent === agent),
+  }));
+
   const clickMap = (e: PointerEvent<HTMLDivElement>) => {
     if (!playing || dialog || (e.target as HTMLElement).closest("a, button")) return;
     const r = e.currentTarget.getBoundingClientRect();
@@ -667,12 +803,19 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             <button
               key={h.name}
               type="button"
-              className={`hero ${h.active ? "working" : h.activity}${near?.id === `hero:${h.name}` ? " glow" : ""}`}
+              className={`hero ${h.active ? "working" : h.activity}${h.stale ? " stale" : ""}${near?.id === `hero:${h.name}` ? " glow" : ""}`}
               style={{ ...at(spot(h), { zIndex: PEOPLE + depth(spot(h)) }), ...tint(h.owner) }}
               onClick={() => talkTo(`hero:${h.name}`)}
             >
+              {h.asks && (
+                <span className="ask" title={`Needs you: ${h.asks}`}>
+                  !
+                </span>
+              )}
               <span className="tag">
                 <Own o={h.owner} /> {h.name}
+                {h.stale && " 🕸️"}
+                {h.files.length > 0 && !h.stale && ` 🔒${h.files.length}`}
               </span>
               <span className="badge">
                 <Px e={PLACES[h.activity].icon} />
@@ -722,8 +865,66 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                   ))}
                 </span>
               ) : null}
+              {dialog.agent && typed >= text.length && line === dialog.lines.length - 1 && (
+                <button
+                  type="button"
+                  className="hud-btn small"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCompose(dialog.agent ?? null);
+                    setSendState({ busy: false });
+                    setDialog(null);
+                  }}
+                >
+                  ✉️ Message {dialog.agent}
+                </button>
+              )}
               <small className="blink">{typed < text.length ? "…" : line < dialog.lines.length - 1 ? "▼ next" : "✕ close"}</small>
             </div>
+          </div>
+        )}
+
+        {compose && (
+          <form className="compose" onSubmit={send}>
+            <b>✉️ To {compose}, as Human Overseer</b>
+            <small>Agents treat this as top priority and answer it first.</small>
+            <input name="subject" placeholder="Subject" maxLength={200} required autoFocus aria-label="Subject" />
+            <textarea name="body" placeholder="Message" maxLength={4000} rows={4} aria-label="Message" />
+            <input name="password" type="password" placeholder="HQ password" defaultValue={password.current} required aria-label="HQ password" />
+            {sendState.error && <p className="err">⚠ {sendState.error}</p>}
+            {sendState.ok && <p className="ok">✓ Sent</p>}
+            <span className="compose-buttons">
+              <button type="button" className="hud-btn" onClick={() => setCompose(null)}>
+                Cancel
+              </button>
+              <button type="submit" className="hud-btn" disabled={sendState.busy}>
+                {sendState.busy ? "Sending…" : "Send"}
+              </button>
+            </span>
+          </form>
+        )}
+
+        {replaying && (
+          <div className="replay">
+            <button type="button" className="hud-btn small" onClick={() => setReplayPlaying(!replayPlaying)} aria-label={replayPlaying ? "Pause" : "Play"}>
+              {replayPlaying ? "⏸" : "▶"}
+            </button>
+            <b>⏪ {time(new Date(replayAt).toISOString())}</b>
+            <input
+              type="range"
+              min={firstTs}
+              max={now}
+              step={60_000}
+              value={replayAt}
+              onChange={(e) => {
+                setReplayPlaying(false);
+                setReplayAt(Number(e.target.value));
+              }}
+              aria-label="Time of day"
+            />
+            <button type="button" className="hud-btn small" onClick={toggleReplay}>
+              ✕ LIVE
+            </button>
           </div>
         )}
 
@@ -777,6 +978,17 @@ export default function HQ({ initial }: { initial: HQState | null }) {
           <span className="summary">
             ⚡ {working} working · 💤 {resting} idle
           </span>
+          {asking.length > 0 && (
+            <span className="needs">
+              ❗{" "}
+              {asking.map((h) => (
+                <button key={h.name} type="button" className="who" onClick={() => talkTo(`hero:${h.name}`)}>
+                  {h.name}
+                </button>
+              ))}{" "}
+              need{asking.length === 1 ? "s" : ""} you
+            </span>
+          )}
           <span className="teams">
             {teams.map((t) => (
               <span key={t.o} className="team" style={tint(t.o)} title={t.all.map((h) => h.name).join(", ")}>
@@ -787,6 +999,12 @@ export default function HQ({ initial }: { initial: HQState | null }) {
           <span className="controls">
             <button type="button" className="hud-btn" onClick={toggleMute} aria-label={muted ? "Turn sound on" : "Mute"}>
               {muted ? "🔇" : "🔊"}
+            </button>
+            <button type="button" className="hud-btn" onClick={toggleNotify} title="Notify me when an agent needs me" aria-pressed={notify}>
+              {notify ? "🔔" : "🔕"}
+            </button>
+            <button type="button" className="hud-btn" onClick={toggleReplay} title="Replay the day" aria-pressed={replaying}>
+              ⏪
             </button>
             {mounted && me && (
               <button type="button" className="hud-btn" onClick={() => setMe(null)} title="Switch player">
@@ -828,7 +1046,33 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         </section>
 
         <section className="pane">
-          <h2>📜 OPEN PRS · {state.quests?.length ?? "?"}</h2>
+          <h2 className="tabs">
+            <button type="button" aria-pressed={tab === "prs"} onClick={() => setTab("prs")}>
+              📜 PRS · {state.quests?.length ?? "?"}
+            </button>
+            <button type="button" aria-pressed={tab === "files"} onClick={() => setTab("files")}>
+              🔒 FILES · {state.locks.length}
+            </button>
+          </h2>
+          {tab === "files" ? (
+            <ul className="quests files">
+              {byAgent.length === 0 && <li className="none">No files reserved.</li>}
+              {byAgent.map(({ agent, hero, locks }) => (
+                <li key={agent} style={tint(hero?.owner ?? "?")}>
+                  <button type="button" className="who" disabled={!hero} onClick={() => hero && talkTo(`hero:${agent}`)}>
+                    <Own o={hero?.owner ?? "?"} /> {hero && <Px e={hero.avatar} />} {agent}
+                    {hero?.stale && <span className="chip bad">🕸️ idle, still holding</span>}
+                  </button>
+                  {locks.map((l) => (
+                    <span key={l.path} className="path" title={l.reason}>
+                      {l.path}
+                      {(lockedBy.get(folder(l.path))?.size ?? 0) > 1 && <span className="chip warn">⚠ shared folder</span>}
+                    </span>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          ) : (
           <ul className="quests">
             {state.quests === null && <li className="none">Can&apos;t read GitHub ({state.questError}).</li>}
             {state.quests?.length === 0 && <li className="none">No open PRs. All shipped! 🏆</li>}
@@ -840,6 +1084,17 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                     <span className="time">#{q.number}</span>
                     <span className="msg">{q.title}</span>
                   </a>
+                  <span className="chips">
+                    {q.draft && <span className="chip">draft</span>}
+                    {q.ci === "pass" && <span className="chip good">✓ CI</span>}
+                    {q.ci === "fail" && <span className="chip bad">✗ CI</span>}
+                    {q.ci === "pending" && <span className="chip">… CI</span>}
+                    {q.review === "approved" && <span className="chip good">✓ approved</span>}
+                    {q.review === "changes" && <span className="chip bad">✎ changes</span>}
+                    {q.review === "pending" && <span className="chip">needs review</span>}
+                    {q.conflict && <span className="chip bad">⚠ conflict</span>}
+                    {q.ci === "pass" && q.review === "approved" && !q.conflict && !q.draft && <span className="chip ready">🚀 ready to merge</span>}
+                  </span>
                   {hero ? (
                     <button type="button" className="who" onClick={() => talkTo(`hero:${hero.name}`)}>
                       ⚔️ <Own o={hero.owner} /> <Px e={hero.avatar} /> {hero.name}
@@ -851,6 +1106,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
               );
             })}
           </ul>
+          )}
         </section>
       </footer>
     </main>

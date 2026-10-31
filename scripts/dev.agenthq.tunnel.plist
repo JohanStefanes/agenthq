@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Install: cp scripts/dev.agenthq.tunnel.plist ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/dev.agenthq.tunnel.plist -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>dev.agenthq.tunnel</string>
+  <key>ProgramArguments</key>
+  <array><string>/Users/kollers/Documents/dev/agent-dashboard/scripts/tunnel.sh</string></array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/Users/kollers/.local/bin:/Users/kollers/.nvm/versions/node/v24.13.0/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>StandardOutPath</key><string>/Users/kollers/Library/Logs/agenthq-tunnel.log</string>
+  <key>StandardErrorPath</key><string>/Users/kollers/Library/Logs/agenthq-tunnel.log</string>
+</dict>
+</plist>

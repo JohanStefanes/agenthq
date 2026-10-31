@@ -54,3 +54,37 @@ export async function getMessages(): Promise<Message[]> {
   const { messages } = (await res.json()) as { messages: Message[] };
   return messages.filter((m) => m.project_slug === SLUG).slice(0, 30);
 }
+
+export type Reservation = { agent: string; path_pattern: string; reason: string; expires_ts: string; stale: boolean };
+
+export async function getReservations(): Promise<Reservation[]> {
+  const res = await fetch(`${BASE}/mcp/`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri: `resource://file_reservations/${SLUG}?active_only=true` } }),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Agent Mail reservations: HTTP ${res.status}`);
+  const body = await res.json();
+  if (body.error) throw new Error(`Agent Mail reservations: ${body.error.message}`);
+  return JSON.parse(body.result.contents[0].text);
+}
+
+// The whole recent day, for the replay. Big (~1 MB), so only fetched on demand and cached by the caller.
+export async function getHistory(): Promise<Message[]> {
+  const res = await fetch(`${BASE}/mail/api/unified-inbox?limit=400`, { headers, cache: "no-store" });
+  if (!res.ok) throw new Error(`Agent Mail inbox: HTTP ${res.status}`);
+  const { messages } = (await res.json()) as { messages: Message[] };
+  return messages.filter((m) => m.project_slug === SLUG);
+}
+
+// Same endpoint as the "Send as Human Overseer" form in the Agent Mail web UI: agents pause and answer it first.
+export async function sendAsOverseer(to: string, subject: string, body: string) {
+  const res = await fetch(`${BASE}/mail/${SLUG}/overseer/send`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ intent: "human_overseer_send", recipients: [to], subject, reason: "", body_md: body, thread_id: null, confirm_multiple: false }),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Agent Mail send: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+}

@@ -1,10 +1,63 @@
 const REPO = process.env.GITHUB_REPO ?? "gordonkoehn/baselHack26-t3";
 const WORKING_MS = 30 * 60 * 1000;
 
-export type PR = { number: number; title: string; url: string; draft: boolean; updated: string };
+// ci/review/conflict are only known with GITHUB_TOKEN (GraphQL needs auth); without it they stay undefined.
+export type PR = {
+  number: number;
+  title: string;
+  url: string;
+  draft: boolean;
+  updated: string;
+  ci?: "pass" | "fail" | "pending" | null;
+  review?: "approved" | "changes" | "pending" | null;
+  conflict?: boolean;
+};
 type Mention = { sender: string; subject: string; excerpt: string; created_ts: string };
 
+const QUERY = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
+  pullRequests(states: OPEN, first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes {
+    number title url isDraft updatedAt mergeable reviewDecision
+    commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+  } } } }`;
+type Node = {
+  number: number;
+  title: string;
+  url: string;
+  isDraft: boolean;
+  updatedAt: string;
+  mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
+  reviewDecision: "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" | null;
+  commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
+};
+
+export function toPR(n: Node): PR {
+  const ci = n.commits.nodes[0]?.commit.statusCheckRollup?.state;
+  return {
+    number: n.number,
+    title: n.title,
+    url: n.url,
+    draft: n.isDraft,
+    updated: n.updatedAt,
+    ci: ci === "SUCCESS" ? "pass" : ci === "FAILURE" || ci === "ERROR" ? "fail" : ci ? "pending" : null,
+    review: n.reviewDecision === "APPROVED" ? "approved" : n.reviewDecision === "CHANGES_REQUESTED" ? "changes" : n.reviewDecision ? "pending" : null,
+    conflict: n.mergeable === "CONFLICTING",
+  };
+}
+
 export async function getOpenPRs(): Promise<PR[]> {
+  if (process.env.GITHUB_TOKEN) {
+    const [owner, name] = REPO.split("/");
+    const res = await fetch("https://api.github.com/graphql", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` },
+      body: JSON.stringify({ query: QUERY, variables: { owner, name } }),
+      next: { revalidate: 60 },
+    });
+    if (!res.ok) throw new Error(`GitHub: HTTP ${res.status}`);
+    const body = await res.json();
+    if (body.errors) throw new Error(`GitHub: ${body.errors[0].message}`);
+    return body.data.repository.pullRequests.nodes.map(toPR);
+  }
   const res = await fetch(`https://api.github.com/repos/${REPO}/pulls?state=open&per_page=50`, {
     headers: {
       Accept: "application/vnd.github+json",
