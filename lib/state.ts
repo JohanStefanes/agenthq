@@ -5,6 +5,8 @@ import { owner, type Owner } from "./owner";
 import { getOpenPRs, workingOn } from "./prs";
 
 const ACTIVE_MS = 15 * 60 * 1000;
+// Agent Mail never forgets an agent, so one idle this long has almost certainly ended its session.
+const RETIRED_MS = 2 * 60 * 60 * 1000;
 const TOOL: Record<string, string> = { "claude-code": "Claude", codex: "Codex" };
 
 // "Re: Re: PR #55 ..." -> "PR #55 ..."
@@ -17,7 +19,7 @@ export type Hero = {
   tool: string;
   model: string;
   active: boolean;
-  activity: Activity | "resting";
+  activity: Activity | "resting" | "retired";
   lastActive: string;
   since: string;
   doing: string;
@@ -53,7 +55,11 @@ export async function getState(): Promise<HQState> {
         tool: TOOL[a.program] ?? a.program,
         model: a.model,
         active,
-        activity: active ? activity(sent[0]?.subject ?? "", sent[0]?.excerpt ?? "", a.task_description) : "resting",
+        activity: active
+          ? activity(sent[0]?.subject ?? "", sent[0]?.excerpt ?? "", a.task_description)
+          : now - Date.parse(a.last_active_ts) < RETIRED_MS
+            ? "resting"
+            : "retired",
         lastActive: a.last_active_ts,
         since: a.inception_ts,
         doing: sent[0] ? clean(sent[0].subject) : a.task_description,

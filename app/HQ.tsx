@@ -25,13 +25,18 @@ const ROOMS: Record<RoomId, { name: string; icon: string; col: number; row: numb
   planning: { name: "WAR ROOM", icon: "🗺️", col: 0, row: 1, floor: "#35311d", props: ["🗺️", "☎️"], blurb: "planning and picking up new tasks" },
   waiting: { name: "WAITING ROOM", icon: "⏳", col: 1, row: 1, floor: "#2c2c30", props: ["🪑", "📰"], blurb: "waiting for a review or an unblock" },
   resting: { name: "BREAK ROOM", icon: "🛋️", col: 2, row: 1, floor: "#2d3b2f", props: [], blurb: "idle for 15+ minutes" },
+  retired: { name: "HALL OF FAME", icon: "🏛️", col: 3, row: 1, floor: "#3a3324", props: ["🏆", "🖼️"], blurb: "done: their session ended over 2 hours ago" },
 };
 const ROOM_IDS = Object.keys(ROOMS) as RoomId[];
 
 // Stage positions are % of a 16:10 map; everything is centred on its point.
-const rect = (col: number, row: number) => ({ left: 0.75 + col * 24.75, top: row ? 51 : 2, width: 23.5, height: row ? 47 : 46 });
+// Top row has 4 rooms, bottom row 5 (the quest board is the 5th).
+const rect = (col: number, row: number) => {
+  const width = row ? 18.5 : 23.5;
+  return { left: 0.75 + col * (width + 1.25), top: row ? 51 : 2, width, height: row ? 47 : 46 };
+};
 const inRect = (r: ReturnType<typeof rect>, x: number, y: number) => ({ left: r.left + r.width * x, top: r.top + r.height * y });
-// shortcut: 6 spots per room; a 7th agent in one room overlaps the first, add a row if that happens.
+const SPOTS = 6; // per room; the sign still counts everyone, the longest-idle extras are hidden
 const slot = (room: RoomId, i: number, n: number) => {
   const cols = n === 1 ? 1 : n <= 4 ? 2 : 3;
   // Neighbouring columns are staggered so name tags don't overlap.
@@ -45,7 +50,7 @@ const PROPS = {
   arcade: { at: inRect(BREAK, 0.9, 0.22), icon: "🕹️", label: "Play the leaderboard arcade" },
   plant: { at: inRect(BREAK, 0.9, 0.86), icon: "🪴", label: "Water the plant" },
 } as const;
-const BOARD_RECT = rect(3, 1);
+const BOARD_RECT = rect(4, 1);
 const BOARD = inRect(BOARD_RECT, 0.5, 0.5);
 const SPAWN: Record<"Johan" | "Dion", Point> = { Johan: { left: 37, top: 49.5 }, Dion: { left: 62, top: 49.5 } };
 
@@ -130,7 +135,9 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         const before = was.get(h.name);
         if (!before || before === h.activity) return;
         const room = ROOMS[h.activity];
-        if (before === "resting") push(`⚡ ${h.name} clocked in → ${room.icon} ${room.name}`, h.owner, "chime");
+        if (h.activity === "retired") push(`🏛️ ${h.name} entered the Hall of Fame`, h.owner, "win");
+        else if (h.activity === "resting") push(`☕ ${h.name} went on a break`, h.owner, "blip");
+        else if (before === "resting" || before === "retired") push(`⚡ ${h.name} clocked in → ${room.icon} ${room.name}`, h.owner, "chime");
         else push(`${room.icon} ${h.name} walked to the ${room.name}`, h.owner, "blip");
       });
       if (a.quests && b.quests) {
@@ -278,15 +285,21 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const maxXp = Math.max(1, xp("Johan"), xp("Dion"));
 
   const inRoom = (room: RoomId) => heroes.filter((h) => h.activity === room);
+  // Most recently active first, so a full room hides the agents that have been gone longest.
+  const shown = (room: RoomId) =>
+    inRoom(room)
+      .sort((a, b) => b.lastActive.localeCompare(a.lastActive))
+      .slice(0, SPOTS);
+  const visible = ROOM_IDS.flatMap(shown);
   const spot = (h: Hero) => {
-    const mates = inRoom(h.activity);
+    const mates = shown(h.activity);
     return slot(h.activity, mates.indexOf(h), mates.length);
   };
   const signAt = (room: RoomId) => inRect(rect(ROOMS[room].col, ROOMS[room].row), 0.5, 0.06);
   const waiting = state.quests?.filter((q) => !q.hero) ?? [];
 
   targets.current = [
-    ...heroes.map((h) => ({ id: `hero:${h.name}`, at: spot(h), label: `Talk to ${h.name}` })),
+    ...visible.map((h) => ({ id: `hero:${h.name}`, at: spot(h), label: `Talk to ${h.name}` })),
     ...ROOM_IDS.map((id) => ({ id: `room:${id}`, at: signAt(id), label: `Look into the ${ROOMS[id].name}` })),
     { id: "board", at: BOARD, label: "Read the quest board" },
     ...Object.entries(PROPS).map(([id, p]) => ({ id, at: p.at, label: p.label })),
@@ -315,7 +328,9 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                 ? `I'm on quest ${quests.map((q) => `#${q.number}`).join(", ")}. Wish me luck!`
                 : "No quest on my desk. Point me at the quest board!",
             ]
-          : [`Zzz… (${h.name} has been resting since ${ago(h.lastActive, now)}.)`, `Last thing on my mind: ${h.doing}`],
+          : h.activity === "retired"
+            ? [`My shift is over. My session ended ${ago(h.lastActive, now)}. 🏛️`, `My last words: ${h.doing}`]
+            : [`Zzz… (${h.name} has been resting since ${ago(h.lastActive, now)}.)`, `Last thing on my mind: ${h.doing}`],
         links: quests.map((q) => ({ href: q.url, text: `#${q.number} ${q.title}` })),
       });
     } else if (id.startsWith("room:")) {
@@ -471,11 +486,11 @@ export default function HQ({ initial }: { initial: HQState | null }) {
 
         <div className={`sky ${night}`} aria-hidden />
 
-        {heroes.map((h, i) => (
+        {visible.map((h, i) => (
           <button
             key={h.name}
             type="button"
-            className={`hero ${h.active ? "working" : "resting"}${near?.id === `hero:${h.name}` ? " glow" : ""}`}
+            className={`hero ${h.active ? "working" : h.activity}${near?.id === `hero:${h.name}` ? " glow" : ""}`}
             style={{ ...at(spot(h)), ...tint(h.owner) }}
             onClick={() => talkTo(`hero:${h.name}`)}
           >
@@ -492,9 +507,9 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                 <i>0</i>
                 <i>{"{"}</i>
               </span>
-            ) : (
+            ) : h.activity === "resting" ? (
               <span className="zz" aria-hidden>z</span>
-            )}
+            ) : null}
             {h.quests.length > 0 && <span className="scroll">📜#{h.quests.join(" #")}</span>}
             <span className="speech">{h.doing}</span>
           </button>
