@@ -17,6 +17,7 @@ export type Agent = {
   model: string;
   task_description: string;
   last_active_ts: string;
+  inception_ts: string;
 };
 export type Message = {
   id: number;
