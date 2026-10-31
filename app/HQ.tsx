@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import type { Owner } from "@/lib/owner";
 import { setMuted, sfx, type Sound } from "@/lib/sfx";
 import type { HQState, Hero } from "@/lib/state";
@@ -9,9 +9,12 @@ const POLL_MS = 15_000;
 const FIXED: Record<string, string> = { Johan: "var(--johan)", Dion: "var(--dion)", "?": "var(--other)" };
 // Teammates beyond Johan and Dion get a stable color from their name.
 const color = (o: Owner) => FIXED[o] ?? `hsl(${[...o].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) % 360} 80% 62%)`;
-const SPEED = 14; // % of the world width per second
-const ASPECT = 10 / 16; // world height / width, to measure distances in one unit
-const REACH = 4;
+// The map fills the screen, so its shape varies. Distances and sizes are measured in % of the map height
+// ("h"), and horizontal offsets are converted with the live width/height ratio so nothing stretches.
+const SPEED = 22; // h per second
+const REACH = 6.5;
+const DESIGN = 1.6; // the ratio the layout was drawn at; horizontal offsets below are in % of width at that ratio
+let RATIO = DESIGN; // set on every render from the measured map
 
 type Point = { left: number; top: number };
 type Me = "Johan" | "Dion" | "watch";
@@ -26,35 +29,40 @@ const PLACES: Record<RoomId, { name: string; icon: string; landmark: string; at:
   reviewing: { name: "REVIEWING PRS", icon: "🔍", landmark: "🗼", at: { left: 77, top: 19 }, ground: "#4f6b6b", props: ["🔬", "📚"], blurb: "checking PRs and running tests" },
   shipping: { name: "MERGING", icon: "🚀", landmark: "🚀", at: { left: 83, top: 58 }, ground: "#a08f62", props: ["📦", "⚓"], blurb: "merging and shipping" },
   waiting: { name: "WAITING", icon: "⏳", landmark: "🚏", at: { left: 27, top: 51 }, ground: "#6f7a5a", props: ["🪑", "📰"], blurb: "waiting for a review or an unblock" },
-  resting: { name: "IDLE", icon: "🔥", landmark: "🔥", at: { left: 15, top: 79 }, ground: "#5f7f4f", props: [], blurb: "idle for 15+ minutes" },
+  resting: { name: "IDLE", icon: "🔥", landmark: "🔥", at: { left: 17, top: 79 }, ground: "#5f7f4f", props: [], blurb: "idle for 15+ minutes" },
   retired: { name: "FINISHED", icon: "🏛️", landmark: "🏛️", at: { left: 64, top: 82 }, ground: "#7d7466", props: ["🏆", "🕯️"], blurb: "done: their session ended over 2 hours ago" },
 };
 const ROOM_IDS = Object.keys(PLACES) as RoomId[];
 const HUB = PLACES.planning.at;
-const BOARD_RECT = { left: 61, top: 33, width: 11, height: 22 };
-const BOARD = { left: BOARD_RECT.left + BOARD_RECT.width / 2, top: BOARD_RECT.top + BOARD_RECT.height / 2 };
+const BOARD = { left: 66.5, top: 44 };
+const boardRect = () => {
+  const width = 11 * (DESIGN / RATIO);
+  return { left: BOARD.left - width / 2, top: 33, width, height: 22 };
+};
 const LAKE = { left: 36, top: 83 };
 const SEA = 92; // everything right of this is water
 const SPAWN: Record<"Johan" | "Dion", Point> = { Johan: { left: 46, top: 60 }, Dion: { left: 54, top: 60 } };
 const SPOTS = 6; // per place; the sign still counts everyone, the longest-idle extras are hidden
-const off = (p: Point, left: number, top: number) => ({ left: p.left + left, top: p.top + top });
+// Offset a point; `left` is in design-width %, scaled to the map's real shape.
+const off = (p: Point, left: number, top: number) => ({ left: p.left + left * (DESIGN / RATIO), top: p.top + top });
 const CAMP = PLACES.resting.at;
-const PROPS = {
+const props = () => ({
   coffee: { at: off(CAMP, -11, -9), icon: "☕", label: "Grab a coffee" },
   tent: { at: off(CAMP, -11, 10), icon: "⛺", label: "Nap in the tent" },
   arcade: { at: off(CAMP, 11, -9), icon: "🕹️", label: "Play the leaderboard arcade" },
   flowers: { at: off(CAMP, 11, 10), icon: "🌻", label: "Water the flowers" },
-} as const;
+});
 const WATER = [
   { at: { left: 96, top: 30 }, icon: "⛵" },
   { at: { left: 97, top: 72 }, icon: "🐋" },
   { at: { left: 38, top: 81 }, icon: "🦆" },
 ];
 
-const dist = (a: Point, b: Point) => Math.hypot(a.left - b.left, (a.top - b.top) * ASPECT);
+const dist = (a: Point, b: Point) => Math.hypot((a.left - b.left) * RATIO, a.top - b.top);
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-// Higher on the map is further away, so it is drawn behind.
+// Higher on the map is further away, so it is drawn behind. People get +1000 so trees never hide their name tags.
 const depth = (p: Point) => Math.round(p.top * 10);
+const PEOPLE = 1000;
 
 // Each road is a gentle curve from the town square to a place.
 const road = (to: Point) => {
@@ -67,12 +75,12 @@ const onRoad = (p: Point) =>
     Array.from({ length: 13 }, (_, i) => i / 12).some((t) => {
       const u = 1 - t;
       const q = { left: u * u * from.left + 2 * u * t * mid.left + t * t * to.left, top: u * u * from.top + 2 * u * t * mid.top + t * t * to.top };
-      return dist(p, q) < 3.5;
+      return dist(p, q) < 5.6;
     }),
   );
 
 // Same forest on every visit: a seeded scatter that keeps clear of places, roads and water.
-const TREES = (() => {
+function makeTrees() {
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const kinds = ["🌲", "🌳", "🌲", "🌳", "🌲", "🌼", "🪨", "🌷", "🍄"];
@@ -80,17 +88,16 @@ const TREES = (() => {
   for (let i = 0; i < 400 && out.length < 120; i++) {
     const p = { left: 1 + rnd() * 98, top: 3 + rnd() * 96 };
     const icon = kinds[Math.floor(rnd() * kinds.length)];
-    const b = BOARD_RECT;
-    if (p.left > SEA - 1 || dist(p, LAKE) < 10 || onRoad(p)) continue;
-    if (ROOM_IDS.some((id) => dist(p, PLACES[id].at) < 13)) continue;
+    const b = boardRect();
+    if (p.left > SEA - 1 || dist(p, LAKE) < 16 || onRoad(p)) continue;
+    if (ROOM_IDS.some((id) => dist(p, PLACES[id].at) < 21)) continue;
     if (p.left > b.left - 3 && p.left < b.left + b.width + 3 && p.top > b.top - 4 && p.top < b.top + b.height + 6) continue;
     out.push({ ...p, icon });
   }
   return out;
-})();
+}
 
 // Ground is painted pixel by pixel into a tiny canvas and scaled up without smoothing: that is the pixel-art look.
-const GW = 192;
 const GH = 120;
 const ROAD_DOTS = ROADS.flatMap(({ from, mid, to }) =>
   Array.from({ length: 60 }, (_, i) => {
@@ -100,9 +107,11 @@ const ROAD_DOTS = ROADS.flatMap(({ from, mid, to }) =>
   }),
 );
 const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
-let groundPixels: ImageData | null = null;
+const painted = new Map<number, ImageData>();
 function paintGround() {
-  if (groundPixels) return groundPixels;
+  const GW = Math.round(GH * RATIO);
+  const cached = painted.get(GW);
+  if (cached) return cached;
   const img = new ImageData(GW, GH);
   for (let y = 0; y < GH; y++)
     for (let x = 0; x < GW; x++) {
@@ -110,27 +119,28 @@ function paintGround() {
       const noise = ((x * 73856093) ^ (y * 19349663)) >>> 0;
       const n = (noise % 7) - 3;
       const shore = SEA + Math.sin(p.top / 6) * 1.5;
-      const lake = ((p.left - LAKE.left) / 7.5) ** 2 + ((p.top - LAKE.top) / 8) ** 2;
+      const lake = ((p.left - LAKE.left) / (12 / RATIO)) ** 2 + ((p.top - LAKE.top) / 8) ** 2;
       let rgb: number[];
       if (p.left > shore || lake < 1) {
         const edge = p.left > shore ? p.left - shore < 0.8 : lake > 0.8;
         rgb = edge ? [143, 208, 255] : noise % 23 === 0 ? [120, 180, 240] : [47, 116, 184];
       } else {
         const road = Math.min(...ROAD_DOTS.map((d) => dist(p, d)));
-        const place = ROOM_IDS.find((id) => ((p.left - PLACES[id].at.left) / 6.9) ** 2 + ((p.top - PLACES[id].at.top) / 10) ** 2 < 1);
-        if (road < 0.9) rgb = [179 + n * 3, 144 + n * 3, 98 + n * 2];
-        else if (road < 1.4) rgb = [95, 74, 44];
+        const place = ROOM_IDS.find((id) => ((p.left - PLACES[id].at.left) / (11 / RATIO)) ** 2 + ((p.top - PLACES[id].at.top) / 10) ** 2 < 1);
+        if (road < 1.5) rgb = [179 + n * 3, 144 + n * 3, 98 + n * 2];
+        else if (road < 2.3) rgb = [95, 74, 44];
         else if (place) rgb = hex(PLACES[place].ground).map((v) => v + n * 3);
         else rgb = noise % 41 === 0 ? [236, 220, 110] : noise % 11 === 0 ? [74, 146, 66] : n > 0 ? [59, 122, 55] : [64, 130, 59];
       }
       img.data.set([...rgb, 255], (y * GW + x) * 4);
     }
-  return (groundPixels = img);
+  painted.set(GW, img);
+  return img;
 }
-function Ground() {
+function Ground({ ratio }: { ratio: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => canvas.current?.getContext("2d")?.putImageData(paintGround(), 0, 0), []);
-  return <canvas ref={canvas} className="ground" width={GW} height={GH} aria-hidden />;
+  useEffect(() => canvas.current?.getContext("2d")?.putImageData(paintGround(), 0, 0), [ratio]);
+  return <canvas ref={canvas} className="ground" width={Math.round(GH * ratio)} height={GH} aria-hidden />;
 }
 
 // Emoji redrawn tiny with hard edges, then shown big and unsmoothed, so every sprite matches the pixel ground.
@@ -201,6 +211,8 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [line, setLine] = useState(0);
   const [typed, setTyped] = useState(0);
+  const [ratio, setRatio] = useState(DESIGN);
+  const [measured, setMeasured] = useState(false);
   const prev = useRef(initial);
   const stage = useRef<HTMLDivElement>(null);
   const player = useRef<HTMLDivElement>(null);
@@ -222,6 +234,28 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     setMuted(m);
     setCoffee(Number(load("hq.coffee") ?? 0));
     setMounted(true);
+  }, []);
+
+  // Track the map's shape so the world is laid out for this screen, not stretched.
+  const hasState = state !== null;
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (!width || !height) return;
+      setRatio(Math.round((width / height) * 20) / 20); // coarse steps, so resizing doesn't repaint every pixel
+      setMeasured(true);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasState]);
+
+  // Esc closes a dialog for watchers too (players get it in the movement handler).
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setDialog(null);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
   }, []);
 
   // Poll HQ and turn the difference between two polls into game events.
@@ -301,8 +335,6 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         if ((e.target as HTMLElement).closest("a")) return;
         e.preventDefault();
         interact.current();
-      } else if (k === "escape") {
-        setDialog(null);
       }
     };
     const up = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
@@ -319,10 +351,10 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       const goal = walkTo.current;
       if (goal) {
         const d = dist(pos.current, goal);
-        if (d < 0.6) walkTo.current = null;
+        if (d < 1) walkTo.current = null;
         else {
-          dx = (goal.left - pos.current.left) / d;
-          dy = ((goal.top - pos.current.top) * ASPECT) / d;
+          dx = ((goal.left - pos.current.left) * RATIO) / d;
+          dy = (goal.top - pos.current.top) / d;
         }
       }
       const moving = (dx !== 0 || dy !== 0) && !dialogOpen.current;
@@ -330,15 +362,15 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       if (moving) {
         const len = Math.hypot(dx, dy);
         pos.current = {
-          left: clamp(pos.current.left + (dx / len) * speed * dt, 2, 98),
-          top: clamp(pos.current.top + ((dy / len) * speed * dt) / ASPECT, 5, 97),
+          left: clamp(pos.current.left + ((dx / len) * speed * dt) / RATIO, 2, 98),
+          top: clamp(pos.current.top + (dy / len) * speed * dt, 6, 96),
         };
       }
       const el = player.current;
       if (el) {
         el.style.left = `${pos.current.left}%`;
         el.style.top = `${pos.current.top}%`;
-        el.style.zIndex = String(depth(pos.current) + 5);
+        el.style.zIndex = String(PEOPLE + depth(pos.current) + 5);
         el.dataset.walk = moving ? (speed > SPEED ? "2" : "1") : "";
         if (dx) el.dataset.face = dx < 0 ? "l" : "r";
       }
@@ -371,6 +403,11 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     return () => clearTimeout(id);
   }, [dialog, typed, text]);
 
+  const trees = useMemo(() => {
+    RATIO = ratio;
+    return makeTrees();
+  }, [ratio]);
+
   if (!state) {
     return (
       <main className="game">
@@ -383,6 +420,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     );
   }
 
+  RATIO = ratio;
   // Before the clock starts on the client, use the server's time so both renders match.
   const now = clock ?? Date.parse(state.at);
   const hour = new Date(now).getHours();
@@ -402,10 +440,18 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     const mates = shown(h.activity);
     const n = mates.length;
     const a = n === 1 ? Math.PI / 2 : -0.05 * Math.PI + (1.1 * Math.PI * mates.indexOf(h)) / (n - 1);
-    return off(PLACES[h.activity].at, Math.cos(a) * (n > 2 ? 12 : 9), Math.sin(a) * 12);
+    const p = off(PLACES[h.activity].at, Math.cos(a) * (n > 2 ? 12 : 9), Math.sin(a) * 12);
+    // Keep the name tag on screen: it is wider than the sprite.
+    const margin = 9 * (DESIGN / RATIO);
+    return { left: clamp(p.left, margin, 100 - margin), top: clamp(p.top, 8, 94) };
   };
   const signAt = (room: RoomId) => off(PLACES[room].at, 0, -9);
   const waiting = state.quests?.filter((q) => !q.hero) ?? [];
+  const PROPS = props();
+  const board = boardRect();
+  const working = heroes.filter((h) => h.active).length;
+  const resting = heroes.filter((h) => h.activity === "resting").length;
+  const time = (ts: string) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
   targets.current = [
     ...visible.map((h) => ({ id: `hero:${h.name}`, at: spot(h), label: `Talk to ${h.name}` })),
@@ -517,38 +563,23 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     walkTo.current = { left: ((e.clientX - r.left) / r.width) * 100, top: ((e.clientY - r.top) / r.height) * 100 };
   };
 
+  const hint = playing
+    ? near && !dialog
+      ? `[E] ${near.label}`
+      : "WASD / arrows or click to walk · Shift sprint · E interact"
+    : "Click an agent to see what it's doing";
+
   return (
     <main className="game">
-      <header className="hud">
-        <span className="logo">AGENT HQ</span>
-        <span className="stats">
-          <span className="stat">📜 {state.quests?.length ?? "?"}</span>
-          <span className="stat">☕ {coffee}</span>
-        </span>
-        <span className="hud-right">
-          <button type="button" className="hud-btn" onClick={toggleMute} aria-label={muted ? "Turn sound on" : "Mute"}>
-            {muted ? "🔇" : "🔊"}
-          </button>
-          {mounted && me && (
-            <button type="button" className="hud-btn" onClick={() => setMe(null)} title="Switch player">
-              {me === "watch" ? "👀" : "🧑‍💻"}
-            </button>
-          )}
-          <span className={online ? "live" : "live off"}>
-            {online ? "●" : "⚠ OFFLINE"} {night === "day" ? "☀️" : "🌙"}{" "}
-            {clock !== null && new Date(clock).toLocaleTimeString([], { hour12: false })}
-          </span>
-        </span>
-      </header>
-
       <div className="stage" ref={stage} aria-label="World map" onPointerDown={clickMap}>
         <div className="world">
-          <Ground />
-          {TREES.map((t, i) => (
-            <span key={i} className={/[🌲🌳]/u.test(t.icon) ? "tree" : "tree small"} style={at(t, { zIndex: depth(t) })}>
-              <Px e={t.icon} />
-            </span>
-          ))}
+          <Ground ratio={ratio} />
+          {measured &&
+            trees.map((t, i) => (
+              <span key={i} className={/[🌲🌳]/u.test(t.icon) ? "tree" : "tree small"} style={at(t, { zIndex: depth(t) })}>
+                <Px e={t.icon} />
+              </span>
+            ))}
           {WATER.map((w) => (
             <span key={w.icon} className="tree small float" style={at(w.at)}>
               <Px e={w.icon} />
@@ -561,9 +592,14 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                 <span className="landmark" style={at(p.at, { zIndex: depth(p.at) })}>
                   <Px e={p.landmark} />
                 </span>
-                <span className={near?.id === `room:${id}` ? "sign glow" : "sign"} style={at(signAt(id))}>
+                <button
+                  type="button"
+                  className={near?.id === `room:${id}` ? "sign glow" : "sign"}
+                  style={at(signAt(id))}
+                  onClick={() => talkTo(`room:${id}`)}
+                >
                   {p.icon} {p.name} <i>{inRoom(id).length}</i>
-                </span>
+                </button>
                 {p.props.map((icon, i) => {
                   const q = off(p.at, i ? 12 : -12, -2);
                   return (
@@ -576,22 +612,29 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             );
           })}
           {Object.entries(PROPS).map(([id, p]) => (
-            <span key={id} className={near?.id === id ? "prop glow" : "prop"} style={at(p.at, { zIndex: depth(p.at) })}>
+            <button
+              key={id}
+              type="button"
+              className={near?.id === id ? "prop glow" : "prop"}
+              style={at(p.at, { zIndex: depth(p.at) })}
+              onClick={() => talkTo(id)}
+              title={p.label}
+            >
               <Px e={p.icon} />
-            </span>
+            </button>
           ))}
           <div
             className={near?.id === "board" ? "board glow" : "board"}
-            style={{ left: `${BOARD_RECT.left}%`, top: `${BOARD_RECT.top}%`, width: `${BOARD_RECT.width}%`, height: `${BOARD_RECT.height}%`, zIndex: depth({ left: 0, top: BOARD_RECT.top + BOARD_RECT.height }) }}
+            style={{ left: `${board.left}%`, top: `${board.top}%`, width: `${board.width}%`, height: `${board.height}%`, zIndex: depth({ left: 0, top: board.top + board.height }) }}
           >
             <span className="sign">📌 OPEN PRS</span>
             <div className="pins">
               {state.quests === null && <p className="board-empty">Board unreadable: {state.questError}</p>}
-              {state.quests && waiting.length === 0 && <p className="board-empty">All quests taken 🎉</p>}
+              {state.quests && waiting.length === 0 && <p className="board-empty">All PRs taken 🎉</p>}
               {waiting.map((q, i) => (
                 <a key={q.number} className="pin" href={q.url} target="_blank" rel="noreferrer" style={{ rotate: `${(i % 3) - 1}deg` }}>
                   <b>#{q.number}</b> {q.title}
-                  <small>needs a hero · {ago(q.updated, now)}</small>
+                  <small>needs an agent · {ago(q.updated, now)}</small>
                 </a>
               ))}
             </div>
@@ -604,7 +647,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
               key={h.name}
               type="button"
               className={`hero ${h.active ? "working" : h.activity}${near?.id === `hero:${h.name}` ? " glow" : ""}`}
-              style={{ ...at(spot(h), { zIndex: depth(spot(h)) }), ...tint(h.owner) }}
+              style={{ ...at(spot(h), { zIndex: PEOPLE + depth(spot(h)) }), ...tint(h.owner) }}
               onClick={() => talkTo(`hero:${h.name}`)}
             >
               <span className="tag">
@@ -631,7 +674,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
           ))}
 
           {playing && (
-            <div ref={player} className="player" style={{ ...at(pos.current, { zIndex: depth(pos.current) + 5 }), ...tint(myTeam) }}>
+            <div ref={player} className="player" style={{ ...at(pos.current, { zIndex: PEOPLE + depth(pos.current) + 5 }), ...tint(myTeam) }}>
               {near && !dialog && <span className="prompt">E</span>}
               <span className="tag">YOU · {myTeam.toUpperCase()}</span>
               <span className="sprite">
@@ -640,10 +683,6 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             </div>
           )}
         </div>
-
-        {playing && near && !dialog && <div className="hint">[E] {near.label}</div>}
-        {playing && !near && !dialog && <div className="hint dim">WASD / arrows or click to walk · Shift to sprint · E to interact</div>}
-        {me === "watch" && !dialog && <div className="hint dim">Click an agent to see what it&apos;s doing</div>}
 
         {dialog && (
           <div className="dialog" style={tint(dialog.owner)} onClick={() => interact.current()}>
@@ -662,7 +701,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                   ))}
                 </span>
               ) : null}
-              <small className="blink">{typed < text.length ? "…" : line < dialog.lines.length - 1 ? "▼ next [E]" : "✕ close [E]"}</small>
+              <small className="blink">{typed < text.length ? "…" : line < dialog.lines.length - 1 ? "▼ next" : "✕ close"}</small>
             </div>
           </div>
         )}
@@ -682,55 +721,88 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             <button type="button" className="watch" onClick={() => choose("watch")}>
               just watch 👀
             </button>
-            <small>Explore with WASD / arrows or click · E to talk to agents, read quests, grab coffee</small>
+            <small>Walk with WASD / arrows or click · Shift to sprint · E to talk to agents</small>
           </div>
         )}
+
+        <div className="toasts" aria-live="polite">
+          {toasts.map((t) => (
+            <div key={t.id} className="toast" style={tint(t.owner)}>
+              {t.text}
+            </div>
+          ))}
+        </div>
       </div>
 
-      <div className="panels">
-        <section className="panel">
-          <h2>CHAT LOG</h2>
-          <ul className="chat">
-            {state.chat.map((c) => (
-              <li key={c.id} style={tint(c.owner)}>
-                <span className="time">
-                  {new Date(c.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}
-                </span>
-                <span className="who">
-                  {c.avatar} {c.sender}:
-                </span>{" "}
-                {c.text}
-              </li>
-            ))}
-          </ul>
+      <footer className="dock">
+        <section className="pane brand">
+          <span className="logo">AGENT HQ</span>
+          <span className={online ? "live" : "live off"}>
+            {online ? "● LIVE" : "⚠ OFFLINE"} · {night === "day" ? "☀️" : "🌙"}{" "}
+            {clock !== null && new Date(clock).toLocaleTimeString([], { hour12: false })}
+          </span>
+          <span className="summary">
+            ⚡ {working} working · 💤 {resting} idle
+          </span>
+          <span className="controls">
+            <button type="button" className="hud-btn" onClick={toggleMute} aria-label={muted ? "Turn sound on" : "Mute"}>
+              {muted ? "🔇" : "🔊"}
+            </button>
+            {mounted && me && (
+              <button type="button" className="hud-btn" onClick={() => setMe(null)} title="Switch player">
+                {me === "watch" ? "👀 WATCHING" : `🧑‍💻 ${me.toUpperCase()}`}
+              </button>
+            )}
+          </span>
+          <span className={near && !dialog && playing ? "hint on" : "hint"}>{hint}</span>
         </section>
-        <section className="panel">
-          <h2>QUEST LOG</h2>
-          <ul className="quests">
-            {state.quests === null && <li>Can&apos;t read GitHub ({state.questError}).</li>}
-            {state.quests?.length === 0 && <li>No open quests. Victory! 🏆</li>}
-            {state.quests?.map((q) => {
-              const hero = heroes.find((h) => h.name === q.hero);
+
+        <section className="pane">
+          <h2>💬 CHAT</h2>
+          <ul className="chat">
+            {state.chat.map((c) => {
+              const hero = visible.find((h) => h.name === c.sender);
               return (
-                <li key={q.number} style={tint(hero?.owner ?? "?")}>
-                  <a href={q.url} target="_blank" rel="noreferrer">
-                    {q.hero ? "⚔️" : "📜"} #{q.number} {q.title}
-                  </a>
-                  <span className="who">{q.hero ? `${hero?.avatar ?? ""} ${q.hero}` : "waiting for a hero"}</span>
+                <li key={c.id} style={tint(c.owner)}>
+                  <button type="button" disabled={!hero} onClick={() => hero && talkTo(`hero:${hero.name}`)} title={c.text}>
+                    <span className="time">{time(c.ts)}</span>
+                    <span className="who">
+                      <Px e={c.avatar} /> {c.sender}
+                    </span>
+                    <span className="msg">{c.text}</span>
+                  </button>
                 </li>
               );
             })}
           </ul>
         </section>
-      </div>
 
-      <div className="toasts" aria-live="polite">
-        {toasts.map((t) => (
-          <div key={t.id} className="toast" style={tint(t.owner)}>
-            {t.text}
-          </div>
-        ))}
-      </div>
+        <section className="pane">
+          <h2>📜 OPEN PRS · {state.quests?.length ?? "?"}</h2>
+          <ul className="quests">
+            {state.quests === null && <li className="none">Can&apos;t read GitHub ({state.questError}).</li>}
+            {state.quests?.length === 0 && <li className="none">No open PRs. All shipped! 🏆</li>}
+            {state.quests?.map((q) => {
+              const hero = heroes.find((h) => h.name === q.hero);
+              return (
+                <li key={q.number} style={tint(hero?.owner ?? "?")}>
+                  <a href={q.url} target="_blank" rel="noreferrer" title={q.title}>
+                    <span className="time">#{q.number}</span>
+                    <span className="msg">{q.title}</span>
+                  </a>
+                  {hero ? (
+                    <button type="button" className="who" onClick={() => talkTo(`hero:${hero.name}`)}>
+                      ⚔️ <Px e={hero.avatar} /> {hero.name}
+                    </button>
+                  ) : (
+                    <span className="free">waiting for an agent</span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      </footer>
     </main>
   );
 }
