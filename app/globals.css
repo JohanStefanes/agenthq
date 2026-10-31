@@ -175,8 +175,6 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .hud-btn { background: #000; border: 3px solid var(--panel-edge); color: inherit; font-size: 16px; padding: 2px 6px; cursor: pointer; }
 .hud-btn:hover { border-color: var(--text); }
 .stat { display: inline-flex; align-items: center; gap: 6px; }
-.xpbar { display: inline-block; width: 60px; height: 8px; background: #000; border: 2px solid var(--panel-edge); }
-.xpbar span { display: block; height: 100%; background: var(--owner, var(--text)); transition: width .6s steps(6); }
 
 /* Day and night: a tint over the floor, under desks and people, so monitors glow at night */
 .sky { position: absolute; inset: 0; pointer-events: none; z-index: 1; transition: background 2s; }

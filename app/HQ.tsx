@@ -7,7 +7,6 @@ import type { HQState, Hero } from "@/lib/state";
 
 const POLL_MS = 15_000;
 const color: Record<Owner, string> = { Johan: "var(--johan)", Dion: "var(--dion)", "?": "var(--other)" };
-const OWNERS = ["Johan", "Dion"] as const;
 const SPEED = 24; // % of the map width per second
 const ASPECT = 10 / 16; // map height / width, to measure distances in one unit
 const REACH = 6;
@@ -280,9 +279,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const hour = new Date(now).getHours();
   const night = hour >= 21 || hour < 7 ? "night" : hour >= 18 ? "dusk" : "day";
   const heroes = state.heroes;
-  const active = heroes.filter((h) => h.active);
   const xp = (o: Owner) => heroes.filter((h) => h.owner === o).reduce((sum, h) => sum + h.level, 0);
-  const maxXp = Math.max(1, xp("Johan"), xp("Dion"));
 
   const inRoom = (room: RoomId) => heroes.filter((h) => h.activity === room);
   // Most recently active first, so a full room hides the agents that have been gone longest.
@@ -413,15 +410,6 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       <header className="hud">
         <span className="logo">AGENT HQ</span>
         <span className="stats">
-          {OWNERS.map((o) => (
-            <span key={o} style={tint(o)} className="stat">
-              ⚡{active.filter((h) => h.owner === o).length} {o.toUpperCase()}
-              <span className="xpbar" title={`${xp(o)} XP`}>
-                <span style={{ width: `${(xp(o) / maxXp) * 100}%` }} />
-              </span>
-              {xp(o)}XP
-            </span>
-          ))}
           <span className="stat">📜 {state.quests?.length ?? "?"}</span>
           <span className="stat">☕ {coffee}</span>
         </span>
