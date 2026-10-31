@@ -337,15 +337,13 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 
 /* Mood weather: over the night tint, under the people's name tags */
 .weather { position: absolute; inset: 0; pointer-events: none; z-index: 1995; overflow: hidden; }
-.weather.rain {
-  background: repeating-linear-gradient(105deg, transparent 0 1.6cqmin, #b8d8ff55 1.6cqmin 1.84cqmin) 0 0 / 4cqmin 4cqmin, rgba(20, 30, 60, .18);
-  animation: rain .4s steps(4) infinite;
-}
+.weather.rain { background: rgba(25, 40, 80, .16); }
+/* Drops fall over the ground and trees but under people, name tags and signs */
+.rain-drops { z-index: 999; pointer-events: none; }
 .cloud { position: absolute; font-size: 9.6cqmin; line-height: 1; opacity: .85; animation: drift 27s linear infinite alternate; }
 .rain .cloud { filter: brightness(.55); }
 .sun { position: absolute; left: 3%; top: 4%; font-size: 9.6cqmin; line-height: 1; animation: glow 2s steps(2) infinite; }
 .rainbow { position: absolute; translate: -50% -50%; font-size: 16cqmin; line-height: 1; opacity: .9; animation: pop .6s steps(4); }
-@keyframes rain { to { background-position: -1cqmin 4cqmin, 0 0; } }
 @keyframes drift { to { translate: 12cqmin 0; } }
 @keyframes glow { 50% { filter: drop-shadow(0 0 2.4cqmin #ffd75e); } }
 
@@ -381,14 +379,14 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .race { flex: none; display: flex; height: 8px; margin: -2px 0; border: 2px solid #000; }
 .race i { min-width: 6px; background: var(--owner); }
 
-/* Graveyard: a stone per retired agent with its name and serving time; owner and level on hover */
+/* Graveyard: a stone per retired agent with its name; owner, level and serving time on hover */
 .grave {
   position: absolute; translate: -50% -50%; display: flex; flex-direction: column; align-items: center;
   background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; line-height: 1;
   font-size: 3.6cqmin; filter: drop-shadow(0.4cqmin 0.4cqmin 0 #0008);
 }
-.grave small { display: flex; flex-direction: column; align-items: center; font-size: 1.15cqmin; padding: 0.16cqmin 0.4cqmin; background: #000b; color: #e8dcb5; white-space: nowrap; }
-.grave small b { font-weight: 400; color: var(--owner); }
+/* Stones are 7.68cqmin apart at any screen shape, so a name label up to 7cqmin never touches its neighbour */
+.grave small { max-width: 7cqmin; overflow: hidden; text-overflow: ellipsis; font-size: 1.2cqmin; padding: 0.16cqmin 0.4cqmin; background: #000b; color: var(--owner); white-space: nowrap; }
 .grave .tag { position: absolute; bottom: 100%; display: none; font-size: 1.2cqmin; }
 .grave:hover, .grave:focus-visible, .grave.glow { z-index: 2100 !important; outline: none; }
 .grave:hover .tag, .grave:focus-visible .tag, .grave.glow .tag { display: block; }

@@ -211,6 +211,54 @@ function Wear({ tick }: { tick: number }) {
   return <canvas ref={canvas} className="ground wear" width={WW} height={WH} aria-hidden />;
 }
 
+// Rain as single pixel drops on the ground's pixel grid, each ending in a small splash. One canvas, one animation loop.
+function Rain({ ratio, drops }: { ratio: number; drops: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const g = canvas.current?.getContext("2d");
+    if (!g || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const W = Math.round(GH * ratio);
+    const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+    const drop = () => ({ x: rnd(0, W), y: rnd(-GH / 4, 0), end: rnd(GH * 0.05, GH), v: rnd(90, 150), len: Math.round(rnd(3, 4.9)), splash: 0 });
+    const all = Array.from({ length: drops }, () => ({ ...drop(), y: rnd(-GH / 4, GH) }));
+    let last = performance.now();
+    let raf = 0;
+    const frame = (t: number) => {
+      const dt = Math.min(0.05, (t - last) / 1000);
+      last = t;
+      g.clearRect(0, 0, W, GH);
+      for (const d of all) {
+        const x = Math.round(d.x);
+        if (d.splash) {
+          // A ring of pixels that widens and fades for 0.3 s, then the drop starts over at the top.
+          d.splash += dt;
+          const r = 1 + Math.floor(d.splash * 7);
+          const y = Math.round(d.end);
+          g.fillStyle = `rgba(220, 235, 255, ${Math.max(0, 0.55 - d.splash * 1.6)})`;
+          g.fillRect(x - r, y, 1, 1);
+          g.fillRect(x + r, y, 1, 1);
+          g.fillRect(x - r + 1, y - 1, 2 * r - 1, 1);
+          g.fillRect(x - r + 1, y + 1, 2 * r - 1, 1);
+          if (d.splash > 0.3) Object.assign(d, drop());
+          continue;
+        }
+        d.y += d.v * dt;
+        d.x = (d.x - d.v * dt * 0.2 + W) % W; // slight slant
+        if (d.y >= d.end) {
+          d.splash = 0.001;
+          continue;
+        }
+        g.fillStyle = "rgba(205, 225, 255, 0.45)";
+        g.fillRect(x, Math.round(d.y) - d.len, 1, d.len);
+      }
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [ratio, drops]);
+  return <canvas ref={canvas} className="ground rain-drops" width={Math.round(GH * ratio)} height={GH} aria-hidden />;
+}
+
 // Emoji redrawn tiny with hard edges, then shown big and unsmoothed, so every sprite matches the pixel ground.
 const sprites = new Map<string, string>();
 function pixelate(emoji: string) {
@@ -907,6 +955,10 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         <div className="world" style={camera}>
           <Ground ratio={ratio} />
           <Wear tick={wearTick} />
+          {mood === "rain" && (
+            // Drizzle when agents only wait, heavier with every agent that needs you.
+            <Rain ratio={ratio} drops={Math.min(140, 50 + 30 * heroes.filter((h) => h.asks).length + 10 * inRoom("waiting").length)} />
+          )}
           {measured &&
             trees.map((t, i) => {
               // Every 7th spot in the forest holds a seasonal decoration instead.
@@ -1043,13 +1095,10 @@ export default function HQ({ initial }: { initial: HQState | null }) {
               title={`${h.name} · ${h.owner === "?" ? "owner unknown" : `${h.owner}'s agent`} · Lv${h.level} · ${servedFull(h)}`}
             >
               <span className="tag">
-                <Own o={h.owner} /> Lv{h.level}
+                <Own o={h.owner} /> Lv{h.level} · {served(h)}
               </span>
               <Px e="🪦" />
-              <small>
-                <b>{h.name}</b>
-                {served(h)}
-              </small>
+              <small>{h.name}</small>
             </button>
           ))}
 
