@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import "./globals.css";
 
-export const metadata = { title: "Agent Board" };
+export const metadata = { title: "Agent HQ" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (

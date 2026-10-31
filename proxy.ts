@@ -8,6 +8,6 @@ export function proxy(req: NextRequest) {
   if (expected && password === expected) return NextResponse.next();
   return new NextResponse("Password required", {
     status: 401,
-    headers: { "WWW-Authenticate": 'Basic realm="Agent Board"' },
+    headers: { "WWW-Authenticate": 'Basic realm="Agent HQ"' },
   });
 }
