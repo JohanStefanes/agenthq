@@ -9,7 +9,6 @@ const POLL_MS = 15_000;
 const FIXED: Record<string, string> = { Johan: "var(--johan)", Dion: "var(--dion)", "?": "var(--other)" };
 // Teammates beyond Johan and Dion get a stable color from their name.
 const color = (o: Owner) => FIXED[o] ?? `hsl(${[...o].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) % 360} 80% 62%)`;
-const Z = 1.6; // the world is Z screens wide and tall; the camera shows one screen of it
 const SPEED = 14; // % of the world width per second
 const ASPECT = 10 / 16; // world height / width, to measure distances in one unit
 const REACH = 4;
@@ -56,7 +55,6 @@ const dist = (a: Point, b: Point) => Math.hypot(a.left - b.left, (a.top - b.top)
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 // Higher on the map is further away, so it is drawn behind.
 const depth = (p: Point) => Math.round(p.top * 10);
-const camFor = (p: Point) => ({ left: clamp(p.left - 50 / Z, 0, 100 - 100 / Z), top: clamp(p.top - 50 / Z, 0, 100 - 100 / Z) });
 
 // Each road is a gentle curve from the town square to a place.
 const road = (to: Point) => {
@@ -206,11 +204,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const prev = useRef(initial);
   const stage = useRef<HTMLDivElement>(null);
   const player = useRef<HTMLDivElement>(null);
-  const world = useRef<HTMLDivElement>(null);
-  const mmView = useRef<HTMLElement>(null);
-  const mmMe = useRef<HTMLElement>(null);
   const pos = useRef<Point>(SPAWN.Johan);
-  const cam = useRef<Point>(camFor(SPAWN.Johan));
   const walkTo = useRef<Point | null>(null);
   const targets = useRef<Target[]>([]);
   const nearRef = useRef<Target | null>(null);
@@ -223,7 +217,6 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     const who = load("hq.me") as Me | null;
     if (who) setMe(who);
     pos.current = who === "Johan" || who === "Dion" ? { ...SPAWN[who] } : { ...HUB };
-    cam.current = camFor(pos.current);
     const m = load("hq.muted") === "1";
     setMute(m);
     setMuted(m);
@@ -291,21 +284,20 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   }, []);
 
   // Movement: keys or click-to-walk, moved straight on the DOM so the world doesn't re-render every frame.
-  // Watchers steer an invisible camera the same way.
   const playing = me === "Johan" || me === "Dion";
   const myTeam = playing ? me : "?";
   useEffect(() => {
-    if (!me) return;
-    const speed = playing ? SPEED : SPEED * 1.6;
+    if (!playing) return;
     const keys = new Set<string>();
     const MOVE = ["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d"];
     const down = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
-      if (MOVE.includes(k)) {
+      if (k === "shift") keys.add(k);
+      else if (MOVE.includes(k)) {
         keys.add(k);
         walkTo.current = null;
         e.preventDefault();
-      } else if (playing && (k === "e" || k === "enter" || k === " ")) {
+      } else if (k === "e" || k === "enter" || k === " ") {
         if ((e.target as HTMLElement).closest("a")) return;
         e.preventDefault();
         interact.current();
@@ -334,30 +326,24 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         }
       }
       const moving = (dx !== 0 || dy !== 0) && !dialogOpen.current;
+      const speed = keys.has("shift") ? SPEED * 2 : SPEED; // hold Shift to sprint
       if (moving) {
         const len = Math.hypot(dx, dy);
         pos.current = {
-          left: clamp(pos.current.left + (dx / len) * speed * dt, 2, playing ? 98 : 75),
-          top: clamp(pos.current.top + ((dy / len) * speed * dt) / ASPECT, playing ? 5 : 25, playing ? 97 : 75),
+          left: clamp(pos.current.left + (dx / len) * speed * dt, 2, 98),
+          top: clamp(pos.current.top + ((dy / len) * speed * dt) / ASPECT, 5, 97),
         };
       }
-      // The camera eases after you, so the world scrolls instead of jumping.
-      const goalCam = camFor(pos.current);
-      const ease = Math.min(1, dt * 6);
-      cam.current = { left: cam.current.left + (goalCam.left - cam.current.left) * ease, top: cam.current.top + (goalCam.top - cam.current.top) * ease };
-      if (world.current) world.current.style.translate = `${-cam.current.left}% ${-cam.current.top}%`;
-      if (mmView.current) Object.assign(mmView.current.style, { left: `${cam.current.left}%`, top: `${cam.current.top}%` });
-      if (mmMe.current) Object.assign(mmMe.current.style, { left: `${pos.current.left}%`, top: `${pos.current.top}%` });
       const el = player.current;
       if (el) {
         el.style.left = `${pos.current.left}%`;
         el.style.top = `${pos.current.top}%`;
         el.style.zIndex = String(depth(pos.current) + 5);
-        el.dataset.walk = moving ? "1" : "";
+        el.dataset.walk = moving ? (speed > SPEED ? "2" : "1") : "";
         if (dx) el.dataset.face = dx < 0 ? "l" : "r";
       }
       let best: Target | null = null;
-      for (const tg of playing ? targets.current : []) {
+      for (const tg of targets.current) {
         if (dist(pos.current, tg.at) < REACH && (!best || dist(pos.current, tg.at) < dist(pos.current, best.at))) best = tg;
       }
       if (best?.id !== nearRef.current?.id) {
@@ -372,7 +358,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
     };
-  }, [me, playing]);
+  }, [playing]);
 
   // Typewriter: reveal the current dialog line a few characters at a time.
   const text = dialog?.lines[line] ?? "";
@@ -518,7 +504,6 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     setMe(who);
     save("hq.me", who);
     pos.current = who === "watch" ? { ...HUB } : { ...SPAWN[who] };
-    cam.current = camFor(pos.current);
     sfx("win");
   };
   const toggleMute = () => {
@@ -526,15 +511,10 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     setMuted(!muted);
     save("hq.muted", muted ? "0" : "1");
   };
-  // Click the world to walk there, or the minimap to travel; both measure against the box that was clicked.
-  const goTo = (e: PointerEvent<HTMLElement>, box: HTMLElement | null) => {
-    if (!me || dialog || !box) return;
-    const r = box.getBoundingClientRect();
-    walkTo.current = { left: ((e.clientX - r.left) / r.width) * 100, top: ((e.clientY - r.top) / r.height) * 100 };
-  };
   const clickMap = (e: PointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest("a, button, .minimap")) return;
-    goTo(e, world.current);
+    if (!playing || dialog || (e.target as HTMLElement).closest("a, button")) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    walkTo.current = { left: ((e.clientX - r.left) / r.width) * 100, top: ((e.clientY - r.top) / r.height) * 100 };
   };
 
   return (
@@ -562,7 +542,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       </header>
 
       <div className="stage" ref={stage} aria-label="World map" onPointerDown={clickMap}>
-        <div className="world" ref={world} style={{ width: `${Z * 100}%`, height: `${Z * 100}%`, translate: `${-cam.current.left}% ${-cam.current.top}%` }}>
+        <div className="world">
           <Ground />
           {TREES.map((t, i) => (
             <span key={i} className={/[🌲🌳]/u.test(t.icon) ? "tree" : "tree small"} style={at(t, { zIndex: depth(t) })}>
@@ -661,25 +641,9 @@ export default function HQ({ initial }: { initial: HQState | null }) {
           )}
         </div>
 
-        {mounted && me && (
-          <div className="minimap" onPointerDown={(e) => goTo(e, e.currentTarget)} title="Click to travel">
-            <Ground />
-            {ROOM_IDS.map((id) => (
-              <span key={id} className="mm-icon" style={at(PLACES[id].at)}>
-                {PLACES[id].icon}
-              </span>
-            ))}
-            {visible.map((h) => (
-              <i key={h.name} className="mm-dot" style={{ ...at(spot(h)), ...tint(h.owner) }} />
-            ))}
-            {playing && <i ref={mmMe} className="mm-dot me" style={{ ...at(pos.current), ...tint(myTeam) }} />}
-            <i ref={mmView} className="mm-view" style={at(cam.current, { width: `${100 / Z}%`, height: `${100 / Z}%` })} />
-          </div>
-        )}
-
         {playing && near && !dialog && <div className="hint">[E] {near.label}</div>}
-        {playing && !near && !dialog && <div className="hint dim">WASD / arrows or click to walk · E to interact</div>}
-        {me === "watch" && !dialog && <div className="hint dim">WASD / arrows, click or use the map to look around · click an agent</div>}
+        {playing && !near && !dialog && <div className="hint dim">WASD / arrows or click to walk · Shift to sprint · E to interact</div>}
+        {me === "watch" && !dialog && <div className="hint dim">Click an agent to see what it&apos;s doing</div>}
 
         {dialog && (
           <div className="dialog" style={tint(dialog.owner)} onClick={() => interact.current()}>

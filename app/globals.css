@@ -52,7 +52,7 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
   background: var(--grass);
 }
 .world {
-  position: absolute; left: 0; top: 0; will-change: translate;
+  position: absolute; inset: 0;
   background:
     radial-gradient(#ffffff10 0.15cqw, transparent 0.2cqw) 0 0 / 2.4cqw 2.4cqw,
     repeating-conic-gradient(var(--grass) 0 25%, var(--grass-2) 0 50%) 0 0 / 4cqw 4cqw;
@@ -66,6 +66,11 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .place.empty .landmark { filter: brightness(.75) saturate(.6) drop-shadow(0.5cqw 0.5cqw 0 #0007); }
 .world .sign { z-index: 2000; font-size: 1.1cqw; translate: -50% -50%; }
 .board .sign { translate: -50% -40%; }
+.board {
+  position: absolute; padding: 2.4cqw 0.8cqw 0.8cqw;
+  border: 0.4cqw solid #4a2f17; box-shadow: 0.6cqw 0.6cqw 0 #0006;
+  background: var(--cork) radial-gradient(#00000022 1px, transparent 1px) 0 0 / 1cqw 1cqw;
+}
 .sign {
   position: absolute; left: 50%; top: 0; translate: -50% -40%;
   padding: 0.5cqw 1cqw; font-size: 0.95cqw; white-space: nowrap;
@@ -79,7 +84,7 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
   position: relative; display: flex; flex-direction: column; gap: 0.2cqw;
   width: 100%; padding: 0.7cqw 0.8cqw;
   background: var(--paper); color: var(--paper-text); text-decoration: none;
-  font-size: 1.35cqw; box-shadow: 0.3cqw 0.3cqw 0 #0006;
+  font-size: 1.15cqw; box-shadow: 0.3cqw 0.3cqw 0 #0006;
 }
 .pin::before { content: "📌"; position: absolute; top: -0.9cqw; left: 50%; translate: -50% 0; font-size: 1.3cqw; }
 .pin small { font-size: 1.1cqw; opacity: .7; }
@@ -185,6 +190,7 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .player .tag { background: var(--owner); color: #000; border-color: #000; }
 .player .sprite { font-size: 4.6cqw; filter: drop-shadow(0.35cqw 0.35cqw 0 #0009) drop-shadow(0 0 0.8cqw var(--owner)); }
 .player[data-walk="1"] .sprite { animation: step .3s steps(2) infinite; }
+.player[data-walk="2"] .sprite { animation: step .15s steps(2) infinite; }
 .player[data-face="l"] .sprite { scale: -1 1; }
 .prompt {
   position: absolute; bottom: 100%; margin-bottom: 0.4cqw;
@@ -238,13 +244,4 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 @keyframes step { 50% { translate: 0 -0.5cqw; } }
 @keyframes bounce { 50% { translate: 0 -0.4cqw; } }
 
-/* Minimap: the whole world, where everyone is, and the part you're looking at */
-.minimap {
-  position: absolute; right: 1.5%; top: 2.5%; z-index: 15; width: 19cqw; aspect-ratio: 16 / 10; overflow: hidden; cursor: pointer;
-  background: var(--grass); border: 0.3cqw solid #000; outline: 0.25cqw solid var(--panel-edge); box-shadow: 0.5cqw 0.5cqw 0 #0008;
-}
-.mm-icon { position: absolute; translate: -50% -50%; font-size: 1.2cqw; pointer-events: none; }
-.mm-dot { position: absolute; translate: -50% -50%; width: 0.8cqw; height: 0.8cqw; border-radius: 50%; background: var(--owner); border: 0.12cqw solid #000; pointer-events: none; }
-.mm-dot.me { width: 1.1cqw; height: 1.1cqw; background: #fff; box-shadow: 0 0 0.5cqw var(--owner); z-index: 1; }
-.mm-view { position: absolute; border: 0.18cqw solid #fff; pointer-events: none; }
 @keyframes bob { 50% { translate: -50% -65%; } }
