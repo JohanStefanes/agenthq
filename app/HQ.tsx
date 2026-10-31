@@ -630,9 +630,18 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     .sort((a, b) => b.lastActive.localeCompare(a.lastActive))
     .slice(0, GRAVES);
   const graveAt = (i: number) => off(PLACES.retired.at, ((i % GRAVE_COLS) - (GRAVE_COLS - 1) / 2) * 4.8, 7 + Math.floor(i / GRAVE_COLS) * 5);
+  // Idle agents take turns: sit at the campfire, fish at the lake, play the arcade.
+  const IDLE = ["camp", "fish", "play"] as const;
+  const idleKind = (h: Hero) => IDLE[shown("resting").indexOf(h) % 3];
+  const IDLE_SAYS = { camp: "warming up at the campfire 🔥", fish: "fishing at the lake 🎣", play: "playing the arcade 🕹️" };
   // Agents stand in an arc around the landmark, below and beside it, so the sign above stays readable.
   const spot = (h: Hero) => {
     const mates = shown(h.activity);
+    if (h.activity === "resting") {
+      const side = Math.floor(mates.indexOf(h) / 3) ? 1 : -1;
+      const kind = idleKind(h);
+      return kind === "camp" ? off(CAMP, side * 10, 7) : kind === "fish" ? off(LAKE, side * 8, -10) : off(props().arcade.at, 6, side * 6 + 2);
+    }
     const n = mates.length;
     const a = n === 1 ? Math.PI / 2 : -0.05 * Math.PI + (1.1 * Math.PI * mates.indexOf(h)) / (n - 1);
     const p = off(PLACES[h.activity].at, Math.cos(a) * (n > 2 ? 12 : 9), Math.sin(a) * 12);
@@ -704,7 +713,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             ]
           : h.activity === "retired"
             ? [`🪦 Here lies ${h.name}, ${h.tool} agent. Served ${servedFull(h)}.`, `Last words: ${h.doing}`]
-            : [`Zzz… (${h.name} has been resting since ${ago(h.lastActive, now)}.)`, `Last thing on my mind: ${h.doing}`]),
+            : [`On a break, ${IDLE_SAYS[idleKind(h)]}, since ${ago(h.lastActive, now)}.`, `Last thing on my mind: ${h.doing}`]),
           ...(h.files.length ? [`🔒 My files: ${h.files.join(", ")}`] : []),
         ],
         agent: replaying ? undefined : h.name,
@@ -1013,7 +1022,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             <button
               key={h.name}
               type="button"
-              className={`hero ${h.active ? "working" : h.activity}${h.stale ? " stale" : ""}${near?.id === `hero:${h.name}` ? " glow" : ""}`}
+              className={`hero ${h.active ? "working" : h.activity}${h.activity === "resting" ? ` ${idleKind(h)}` : ""}${h.stale ? " stale" : ""}${near?.id === `hero:${h.name}` ? " glow" : ""}`}
               style={{ ...at(spot(h), { zIndex: PEOPLE + depth(spot(h)) }), ...tint(h.owner) }}
               onClick={() => talkTo(`hero:${h.name}`)}
             >
@@ -1050,7 +1059,14 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                   <i>{"{"}</i>
                 </span>
               ) : h.activity === "resting" ? (
-                <span className="zz" aria-hidden>z</span>
+                <>
+                  <span className="zz" aria-hidden>z</span>
+                  {idleKind(h) !== "camp" && (
+                    <span className="act" aria-hidden>
+                      <Px e={idleKind(h) === "fish" ? "🎣" : "🕹️"} />
+                    </span>
+                  )}
+                </>
               ) : null}
               {h.quests.length > 0 && <span className="scroll">📜#{h.quests.join(" #")}</span>}
               <span className="speech">{h.doing}</span>
