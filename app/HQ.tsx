@@ -326,6 +326,8 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const [party, setParty] = useState<{ at: number; text: string; where: Point } | null>(null);
   const [merged, setMerged] = useState<number | null>(null);
   const [wearTick, setWearTick] = useState(0);
+  const [focus, setFocus] = useState<string | null>(null);
+  const keyed = useRef<string[]>([]); // agents on number keys 1-9, in drawing order
   const [pigeons, setPigeons] = useState<{ id: number; from: string; to: string[] }[]>([]);
   const password = useRef("");
   const notifyRef = useRef(false);
@@ -391,9 +393,20 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       if (e.key !== "Escape") return;
       setDialog(null);
       setCompose(null);
+      setFocus(null);
     };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
+  }, []);
+
+  // Number keys: 1-9 follow an agent with the camera, 0 zooms back out.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest("input, textarea") || !/^[0-9]$/.test(e.key)) return;
+      setFocus(e.key === "0" ? null : (keyed.current[Number(e.key) - 1] ?? null));
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
   }, []);
 
   // Poll HQ and turn the difference between two polls into game events.
@@ -650,6 +663,13 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     return { left: clamp(p.left, margin, 100 - margin), top: clamp(p.top, 8, 94) };
   };
   const signAt = (room: RoomId) => off(PLACES[room].at, 0, -9);
+  keyed.current = visible.slice(0, 9).map((h) => h.name);
+  // The camera: zoom 2x and center on the followed agent, without showing past the map's edges.
+  const followed = visible.find((h) => h.name === focus);
+  const ZOOM = 2;
+  const camera: CSSProperties | undefined = followed && {
+    transform: `translate(${clamp(50 - ZOOM * spot(followed).left, 100 - ZOOM * 100, 0)}%, ${clamp(50 - ZOOM * spot(followed).top, 100 - ZOOM * 100, 0)}%) scale(${ZOOM})`,
+  };
   const waiting = state.quests?.filter((q) => !q.hero) ?? [];
   const PROPS = props();
   const board = boardRect();
@@ -856,20 +876,21 @@ export default function HQ({ initial }: { initial: HQState | null }) {
 
   const clickMap = (e: PointerEvent<HTMLDivElement>) => {
     if (!playing || dialog || (e.target as HTMLElement).closest("a, button")) return;
-    const r = e.currentTarget.getBoundingClientRect();
+    // The world, not the stage: when the camera zooms, the world's box is what was clicked on.
+    const r = (e.currentTarget.querySelector(".world") ?? e.currentTarget).getBoundingClientRect();
     walkTo.current = { left: ((e.clientX - r.left) / r.width) * 100, top: ((e.clientY - r.top) / r.height) * 100 };
   };
 
   const hint = playing
     ? near && !dialog
       ? `[E] ${near.label}`
-      : "WASD / arrows or click to walk · Shift sprint · E interact"
-    : "Click an agent to see what it's doing";
+      : "WASD / arrows or click to walk · Shift sprint · E interact · 1-9 follow"
+    : "Click an agent to see what it's doing · 1-9 follow an agent";
 
   return (
     <main className="game">
       <div className="stage" ref={stage} aria-label="World map" onPointerDown={clickMap}>
-        <div className="world">
+        <div className="world" style={camera}>
           <Ground ratio={ratio} />
           <Wear tick={wearTick} />
           {measured &&
@@ -1032,6 +1053,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                 </span>
               )}
               <span className="tag">
+                {i < 9 && <i className="key">{i + 1}</i>}
                 <Own o={h.owner} /> {h.name}
                 {h.stale && " 🕸️"}
                 {h.files.length > 0 && !h.stale && ` 🔒${h.files.length}`}
@@ -1193,6 +1215,12 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             </button>
             <small>Walk with WASD / arrows or click · Shift to sprint · E to talk to agents</small>
           </div>
+        )}
+
+        {followed && (
+          <button type="button" className="following hud-btn" style={tint(followed.owner)} onClick={() => setFocus(null)}>
+            🎯 Following {followed.name} · 0 / Esc to stop
+          </button>
         )}
 
         {partying && (

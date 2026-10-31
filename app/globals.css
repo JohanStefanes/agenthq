@@ -433,3 +433,8 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .fish .act { transform-origin: 0 100%; animation: cast 2.4s steps(3) infinite alternate; }
 .play .act { right: auto; left: 50%; translate: -50% 0; top: 7.6cqmin; animation: type-bob .3s steps(2) infinite; }
 @keyframes cast { to { rotate: 25deg; } }
+
+/* Camera: number keys zoom in on an agent and follow it */
+.world { transform-origin: 0 0; transition: transform .8s steps(12); }
+.tag .key { font-style: normal; color: #000; background: #ffd75e; padding: 0 0.3em; margin-right: 0.3em; }
+.following { position: absolute; left: 12px; top: 12px; z-index: 40; font-size: 15px; color: var(--owner); border-color: var(--owner); }
