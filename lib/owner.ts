@@ -1,10 +1,12 @@
-export type Owner = "Johan" | "Dion" | "?";
+export type Owner = string; // a teammate's name, or "?" when unknown
 
-// An owner tag in the task ("(Dion)" or "Dion's") wins; a bare mention like "Johan coordination" does not.
+// An owner tag in the task ("(Lena)", or "Dion's"/"Johan's") wins; a bare mention like "Johan coordination" does not.
 // Otherwise the tool decides: Dion runs Codex, Johan runs Claude Code.
 export function owner(agent: { program: string; task_description: string }): Owner {
-  if (/\(dion\)|\bdion'?s\b/i.test(agent.task_description)) return "Dion";
-  if (/\(johan\)|\bjohan'?s\b/i.test(agent.task_description)) return "Johan";
+  const tag = agent.task_description.match(/\(([A-ZÄÖÜ][a-zäöüé]+)\)/);
+  if (tag) return tag[1];
+  if (/\bdion'?s\b/i.test(agent.task_description)) return "Dion";
+  if (/\bjohan'?s\b/i.test(agent.task_description)) return "Johan";
   if (agent.program === "codex") return "Dion";
   if (agent.program === "claude-code") return "Johan";
   return "?";

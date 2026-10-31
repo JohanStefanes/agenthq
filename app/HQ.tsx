@@ -6,7 +6,9 @@ import { setMuted, sfx, type Sound } from "@/lib/sfx";
 import type { HQState, Hero } from "@/lib/state";
 
 const POLL_MS = 15_000;
-const color: Record<Owner, string> = { Johan: "var(--johan)", Dion: "var(--dion)", "?": "var(--other)" };
+const FIXED: Record<string, string> = { Johan: "var(--johan)", Dion: "var(--dion)", "?": "var(--other)" };
+// Teammates beyond Johan and Dion get a stable color from their name.
+const color = (o: Owner) => FIXED[o] ?? `hsl(${[...o].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) % 360} 80% 62%)`;
 const SPEED = 24; // % of the map width per second
 const ASPECT = 10 / 16; // map height / width, to measure distances in one unit
 const REACH = 6;
@@ -54,7 +56,7 @@ const BOARD = inRect(BOARD_RECT, 0.5, 0.5);
 const SPAWN: Record<"Johan" | "Dion", Point> = { Johan: { left: 37, top: 49.5 }, Dion: { left: 62, top: 49.5 } };
 
 const at = (p: Point, extra?: CSSProperties) => ({ left: `${p.left}%`, top: `${p.top}%`, ...extra }) as CSSProperties;
-const tint = (o: Owner) => ({ "--owner": color[o] }) as CSSProperties;
+const tint = (o: Owner) => ({ "--owner": color(o) }) as CSSProperties;
 const dist = (a: Point, b: Point) => Math.hypot(a.left - b.left, (a.top - b.top) * ASPECT);
 
 function ago(ts: string, now: number) {

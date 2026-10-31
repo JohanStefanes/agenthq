@@ -10,4 +10,6 @@ test("owner", () => {
   assert.equal(owner({ program: "codex", task_description: "helper (Johan)" }), "Johan");
   assert.equal(owner({ program: "claude-code", task_description: "Johan's agent" }), "Johan");
   assert.equal(owner({ program: "gemini", task_description: "" }), "?");
+  assert.equal(owner({ program: "claude-code", task_description: "#12 voice (Lena)" }), "Lena");
+  assert.equal(owner({ program: "codex", task_description: "frontend (WIP)" }), "Dion");
 });
