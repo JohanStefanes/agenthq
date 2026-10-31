@@ -401,8 +401,8 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const spot = (h: Hero) => {
     const mates = shown(h.activity);
     const n = mates.length;
-    const a = n === 1 ? Math.PI / 2 : -0.2 * Math.PI + (1.4 * Math.PI * mates.indexOf(h)) / (n - 1);
-        return off(PLACES[h.activity].at, Math.cos(a) * 9, Math.sin(a) * 13);
+    const a = n === 1 ? Math.PI / 2 : -0.05 * Math.PI + (1.1 * Math.PI * mates.indexOf(h)) / (n - 1);
+    return off(PLACES[h.activity].at, Math.cos(a) * (n > 2 ? 12 : 9), Math.sin(a) * 12);
   };
   const signAt = (room: RoomId) => off(PLACES[room].at, 0, -9);
   const waiting = state.quests?.filter((q) => !q.hero) ?? [];
