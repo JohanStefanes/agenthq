@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache";
 import { activity, type Activity } from "./activity";
 import { getAgents, getMessages } from "./agentmail";
 import { avatar } from "./avatar";
@@ -29,6 +30,9 @@ export type Hero = {
 export type Quest = { number: number; title: string; url: string; draft: boolean; updated: string; hero?: string };
 export type Chat = { id: number; sender: string; owner: Owner; avatar: string; text: string; body: string; to: string[]; ts: string };
 export type HQState = { at: string; heroes: Hero[]; quests: Quest[] | null; questError?: string; chat: Chat[] };
+
+// One fetch from Agent Mail per 15 s, shared by every viewer and tab, instead of one per poll per tab.
+export const getCachedState = unstable_cache(() => getState(), ["hq-state"], { revalidate: 15 });
 
 export async function getState(): Promise<HQState> {
   const [agents, messages] = await Promise.all([getAgents(), getMessages()]);

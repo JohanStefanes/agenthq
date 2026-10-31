@@ -48,7 +48,8 @@ export async function getAgents(): Promise<Agent[]> {
 }
 
 export async function getMessages(): Promise<Message[]> {
-  const res = await fetch(`${BASE}/mail/api/unified-inbox`, { headers, cache: "no-store" });
+  // Only the newest messages: the full inbox is ~1 MB and would eat the tunnel's bandwidth on every poll.
+  const res = await fetch(`${BASE}/mail/api/unified-inbox?limit=40`, { headers, cache: "no-store" });
   if (!res.ok) throw new Error(`Agent Mail inbox: HTTP ${res.status}`);
   const { messages } = (await res.json()) as { messages: Message[] };
   return messages.filter((m) => m.project_slug === SLUG).slice(0, 30);
