@@ -51,20 +51,18 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
     repeating-linear-gradient(90deg, var(--wood-a) 0 3.2cqw, var(--wood-b) 3.2cqw 3.4cqw),
     var(--wood-a);
 }
-.wing, .lounge, .board { position: absolute; border: 0.4cqw solid #000; }
-.wing {
-  top: 1.5%; width: 48%; height: 59%;
+.room, .board { position: absolute; border: 0.4cqw solid #000; }
+.room {
   background:
-    linear-gradient(color-mix(in srgb, var(--owner) 14%, transparent), color-mix(in srgb, var(--owner) 14%, transparent)),
-    repeating-conic-gradient(#24223a 0 25%, #2b2945 0 50%) 0 0 / 3cqw 3cqw;
-  box-shadow: inset 0 0 0 0.3cqw color-mix(in srgb, var(--owner) 60%, transparent);
+    linear-gradient(#ffffff08, #ffffff08),
+    repeating-conic-gradient(var(--floor) 0 25%, color-mix(in srgb, var(--floor) 82%, #fff) 0 50%) 0 0 / 3cqw 3cqw;
+  box-shadow: inset 0 0 0 0.25cqw #ffffff14;
+  transition: filter .6s;
 }
-.lounge {
-  left: 1%; top: 64%; width: 48%; height: 34.5%;
-  background: repeating-conic-gradient(#2d3b2f 0 25%, #334435 0 50%) 0 0 / 3cqw 3cqw;
-}
+.room.empty { filter: brightness(.7) saturate(.7); }
+.sign i { font-style: normal; color: #ffd75e; margin-left: 0.4cqw; }
+.prop.deco { z-index: 0; font-size: 2.6cqw; opacity: .85; }
 .board {
-  left: 51%; top: 64%; width: 48%; height: 34.5%;
   background: var(--cork);
   background-image: radial-gradient(#00000022 1px, transparent 1px);
   background-size: 1cqw 1cqw;
@@ -81,7 +79,7 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .pins { display: flex; flex-wrap: wrap; gap: 0.8cqw; align-content: flex-start; height: 100%; overflow: hidden; }
 .pin {
   position: relative; display: flex; flex-direction: column; gap: 0.2cqw;
-  width: calc(50% - 0.4cqw); padding: 0.7cqw 0.8cqw;
+  width: 100%; padding: 0.7cqw 0.8cqw;
   background: var(--paper); color: var(--paper-text); text-decoration: none;
   font-size: 1.35cqw; box-shadow: 0.3cqw 0.3cqw 0 #0006;
 }
@@ -89,30 +87,6 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .pin small { font-size: 1.1cqw; opacity: .7; }
 .pin:hover { rotate: 0deg !important; scale: 1.03; }
 .board-empty { margin: 0; font-size: 1.6cqw; color: var(--paper); text-shadow: 0.2cqw 0.2cqw 0 #000; text-align: center; width: 100%; padding-top: 4cqw; }
-
-/* Desks */
-.desk {
-  position: absolute; translate: -50% -50%;
-  width: 11cqw; height: 4.4cqw;
-  background: linear-gradient(#a0703f, #7c532c);
-  border: 0.3cqw solid #000; box-shadow: 0 0.5cqw 0 #0008;
-  display: flex; align-items: flex-end; justify-content: center; gap: 0.4cqw;
-  padding-bottom: 0.3cqw;
-  z-index: 2;
-}
-.monitor {
-  position: absolute; left: 50%; top: -2.4cqw; translate: -50% 0;
-  width: 4.6cqw; height: 3cqw; background: #222; border: 0.3cqw solid #000;
-}
-.desk.on .monitor { background: #0b1a22; box-shadow: 0 0 1.6cqw color-mix(in srgb, var(--owner) 70%, transparent); }
-.code {
-  position: absolute; inset: 0.4cqw;
-  background: repeating-linear-gradient(var(--code) 0 0.3cqw, transparent 0.3cqw 0.75cqw);
-  animation: scroll 1.2s steps(4) infinite;
-  opacity: .85;
-}
-.scroll { font-size: 1.15cqw; background: var(--paper); color: var(--paper-text); padding: 0 0.3cqw; border: 0.15cqw solid #000; white-space: nowrap; }
-.plate { font-size: 1.1cqw; color: var(--muted); white-space: nowrap; }
 
 /* Heroes */
 .hero {
@@ -143,6 +117,16 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
   background: #fff; color: #111; border: 0.25cqw solid #000; font-size: 1.25cqw; line-height: 1.1; text-align: left;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   box-shadow: 0.3cqw 0.3cqw 0 #0008;
+  display: none; z-index: 8;
+}
+.hero:hover .speech, .hero:focus-visible .speech, .hero.glow .speech { display: -webkit-box; }
+.badge {
+  position: absolute; left: -1.2cqw; top: 2cqw; font-size: 1.5cqw;
+  background: #000; border: 0.2cqw solid var(--owner); padding: 0.15cqw; line-height: 1;
+}
+.scroll {
+  font-size: 1cqw; margin-top: -0.4cqw; background: var(--paper); color: var(--paper-text);
+  padding: 0 0.3cqw; border: 0.15cqw solid #000; white-space: nowrap;
 }
 
 /* Panels under the map */

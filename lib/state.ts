@@ -1,3 +1,4 @@
+import { activity, type Activity } from "./activity";
 import { getAgents, getMessages } from "./agentmail";
 import { avatar } from "./avatar";
 import { owner, type Owner } from "./owner";
@@ -16,6 +17,7 @@ export type Hero = {
   tool: string;
   model: string;
   active: boolean;
+  activity: Activity | "resting";
   lastActive: string;
   since: string;
   doing: string;
@@ -43,13 +45,15 @@ export async function getState(): Promise<HQState> {
     heroes: agents.map((a) => {
       // Messages come newest first, so the first one an agent sent is what it is doing now.
       const sent = messages.filter((m) => m.sender === a.name);
+      const active = now - Date.parse(a.last_active_ts) < ACTIVE_MS;
       return {
         name: a.name,
         owner: owner(a),
         avatar: avatar(a.name),
         tool: TOOL[a.program] ?? a.program,
         model: a.model,
-        active: now - Date.parse(a.last_active_ts) < ACTIVE_MS,
+        active,
+        activity: active ? activity(sent[0]?.subject ?? "", sent[0]?.excerpt ?? "", a.task_description) : "resting",
         lastActive: a.last_active_ts,
         since: a.inception_ts,
         doing: sent[0] ? clean(sent[0].subject) : a.task_description,

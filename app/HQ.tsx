@@ -7,32 +7,47 @@ import type { HQState, Hero } from "@/lib/state";
 
 const POLL_MS = 15_000;
 const color: Record<Owner, string> = { Johan: "var(--johan)", Dion: "var(--dion)", "?": "var(--other)" };
-const WINGS = [
-  { owner: "Johan", left: 1 },
-  { owner: "Dion", left: 51 },
-] as const;
-const DESKS_PER_WING = 6;
+const OWNERS = ["Johan", "Dion"] as const;
 const SPEED = 24; // % of the map width per second
 const ASPECT = 10 / 16; // map height / width, to measure distances in one unit
 const REACH = 6;
 
 type Point = { left: number; top: number };
 type Me = "Johan" | "Dion" | "watch";
+type RoomId = Hero["activity"];
+
+// Agents walk to the room that matches what they're doing (see lib/activity.ts); idle agents go to the break room.
+const ROOMS: Record<RoomId, { name: string; icon: string; col: number; row: number; floor: string; props: string[]; blurb: string }> = {
+  building: { name: "WORKSHOP", icon: "🔨", col: 0, row: 0, floor: "#2b2945", props: ["🛠️", "🧱"], blurb: "building and improving features" },
+  fixing: { name: "REPAIR SHOP", icon: "🔧", col: 1, row: 0, floor: "#3b2626", props: ["🧰", "🐛"], blurb: "fixing bugs and failing checks" },
+  reviewing: { name: "REVIEW LAB", icon: "🔍", col: 2, row: 0, floor: "#1d3236", props: ["🔬", "🧪"], blurb: "checking PRs and running tests" },
+  shipping: { name: "LAUNCH PAD", icon: "🚀", col: 3, row: 0, floor: "#26283d", props: ["🛰️", "📦"], blurb: "merging and shipping" },
+  planning: { name: "WAR ROOM", icon: "🗺️", col: 0, row: 1, floor: "#35311d", props: ["🗺️", "☎️"], blurb: "planning and picking up new tasks" },
+  waiting: { name: "WAITING ROOM", icon: "⏳", col: 1, row: 1, floor: "#2c2c30", props: ["🪑", "📰"], blurb: "waiting for a review or an unblock" },
+  resting: { name: "BREAK ROOM", icon: "🛋️", col: 2, row: 1, floor: "#2d3b2f", props: [], blurb: "idle for 15+ minutes" },
+};
+const ROOM_IDS = Object.keys(ROOMS) as RoomId[];
 
 // Stage positions are % of a 16:10 map; everything is centred on its point.
-const deskAt = (wingLeft: number, i: number) => ({ left: wingLeft + 8 + (i % 3) * 16, top: 30 + Math.floor(i / 3) * 24 });
-// shortcut: 6 lounge spots; a 7th resting agent overlaps the first, spread wider if that happens.
-const loungeAt = (i: number) => ({ left: 13 + (i % 3) * 12.5, top: 79 + (Math.floor(i / 3) % 2) * 11 });
-// Props sit in the break room; their map position is break-room-relative.
-const inLounge = (left: number, top: number) => ({ left: 1 + 0.48 * left, top: 64 + 0.345 * top });
+const rect = (col: number, row: number) => ({ left: 0.75 + col * 24.75, top: row ? 51 : 2, width: 23.5, height: row ? 47 : 46 });
+const inRect = (r: ReturnType<typeof rect>, x: number, y: number) => ({ left: r.left + r.width * x, top: r.top + r.height * y });
+// shortcut: 6 spots per room; a 7th agent in one room overlaps the first, add a row if that happens.
+const slot = (room: RoomId, i: number, n: number) => {
+  const cols = n === 1 ? 1 : n <= 4 ? 2 : 3;
+  // Neighbouring columns are staggered so name tags don't overlap.
+  const y = 0.38 + (Math.floor(i / cols) % 2) * 0.34 + (i % 2) * 0.09;
+  return inRect(rect(ROOMS[room].col, ROOMS[room].row), ((i % cols) + 0.5) / cols, y);
+};
+const BREAK = rect(2, 1);
 const PROPS = {
-  coffee: { at: inLounge(9, 30), icon: "☕", label: "Grab a coffee" },
-  couch: { at: inLounge(9, 72), icon: "🛋️", label: "Take a nap" },
-  arcade: { at: inLounge(91, 50), icon: "🕹️", label: "Play the leaderboard arcade" },
-  plant: { at: inLounge(94, 75), icon: "🪴", label: "Water the plant" },
+  coffee: { at: inRect(BREAK, 0.1, 0.22), icon: "☕", label: "Grab a coffee" },
+  couch: { at: inRect(BREAK, 0.1, 0.86), icon: "🛋️", label: "Take a nap" },
+  arcade: { at: inRect(BREAK, 0.9, 0.22), icon: "🕹️", label: "Play the leaderboard arcade" },
+  plant: { at: inRect(BREAK, 0.9, 0.86), icon: "🪴", label: "Water the plant" },
 } as const;
-const BOARD = { left: 75, top: 80 };
-const SPAWN: Record<"Johan" | "Dion", Point> = { Johan: { left: 25, top: 62.5 }, Dion: { left: 75, top: 62.5 } };
+const BOARD_RECT = rect(3, 1);
+const BOARD = inRect(BOARD_RECT, 0.5, 0.5);
+const SPAWN: Record<"Johan" | "Dion", Point> = { Johan: { left: 37, top: 49.5 }, Dion: { left: 62, top: 49.5 } };
 
 const at = (p: Point, extra?: CSSProperties) => ({ left: `${p.left}%`, top: `${p.top}%`, ...extra }) as CSSProperties;
 const tint = (o: Owner) => ({ "--owner": color[o] }) as CSSProperties;
@@ -110,10 +125,14 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     };
     const announce = (a: HQState | null, b: HQState) => {
       if (!a) return;
-      const awake = new Set(a.heroes.filter((h) => h.active).map((h) => h.name));
-      b.heroes
-        .filter((h) => h.active && !awake.has(h.name))
-        .forEach((h) => push(`⚡ ${h.name} clocked in`, h.owner, "chime"));
+      const was = new Map(a.heroes.map((h) => [h.name, h.activity]));
+      b.heroes.forEach((h) => {
+        const before = was.get(h.name);
+        if (!before || before === h.activity) return;
+        const room = ROOMS[h.activity];
+        if (before === "resting") push(`⚡ ${h.name} clocked in → ${room.icon} ${room.name}`, h.owner, "chime");
+        else push(`${room.icon} ${h.name} walked to the ${room.name}`, h.owner, "blip");
+      });
       if (a.quests && b.quests) {
         const open = new Set(b.quests.map((q) => q.number));
         a.quests
@@ -258,30 +277,17 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const xp = (o: Owner) => heroes.filter((h) => h.owner === o).reduce((sum, h) => sum + h.level, 0);
   const maxXp = Math.max(1, xp("Johan"), xp("Dion"));
 
-  // Each owner's agents get a fixed desk in order of arrival, so nobody swaps desks between polls.
-  // shortcut: 6 desks per wing; a 7th agent of one owner waits in the break room, add a desk row if that happens.
-  const deskOf = new Map<string, Point>();
-  const seated = new Map<string, Hero>(); // "Johan-0" -> hero
-  for (const w of WINGS) {
-    heroes
-      .filter((h) => h.owner === w.owner)
-      .sort((a, b) => a.since.localeCompare(b.since))
-      .slice(0, DESKS_PER_WING)
-      .forEach((h, i) => {
-        deskOf.set(h.name, deskAt(w.left, i));
-        seated.set(`${w.owner}-${i}`, h);
-      });
-  }
-  const lounging = heroes.filter((h) => !h.active || !deskOf.has(h.name));
+  const inRoom = (room: RoomId) => heroes.filter((h) => h.activity === room);
   const spot = (h: Hero) => {
-    const desk = deskOf.get(h.name);
-    if (h.active && desk) return { left: desk.left, top: desk.top - 12 };
-    return loungeAt(lounging.indexOf(h));
+    const mates = inRoom(h.activity);
+    return slot(h.activity, mates.indexOf(h), mates.length);
   };
+  const signAt = (room: RoomId) => inRect(rect(ROOMS[room].col, ROOMS[room].row), 0.5, 0.06);
   const waiting = state.quests?.filter((q) => !q.hero) ?? [];
 
   targets.current = [
     ...heroes.map((h) => ({ id: `hero:${h.name}`, at: spot(h), label: `Talk to ${h.name}` })),
+    ...ROOM_IDS.map((id) => ({ id: `room:${id}`, at: signAt(id), label: `Look into the ${ROOMS[id].name}` })),
     { id: "board", at: BOARD, label: "Read the quest board" },
     ...Object.entries(PROPS).map(([id, p]) => ({ id, at: p.at, label: p.label })),
   ];
@@ -303,7 +309,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         owner: h.owner,
         lines: h.active
           ? [
-              `Hey${me === h.owner ? " boss" : ""}! ${h.tool} here, ${h.owner}'s agent.`,
+              `Hey${me === h.owner ? " boss" : ""}! ${h.tool} here, ${h.owner}'s agent. I'm in the ${ROOMS[h.activity].name}, ${ROOMS[h.activity].blurb}.`,
               `Right now: ${h.doing}`,
               quests.length
                 ? `I'm on quest ${quests.map((q) => `#${q.number}`).join(", ")}. Wish me luck!`
@@ -311,6 +317,18 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             ]
           : [`Zzz… (${h.name} has been resting since ${ago(h.lastActive, now)}.)`, `Last thing on my mind: ${h.doing}`],
         links: quests.map((q) => ({ href: q.url, text: `#${q.number} ${q.title}` })),
+      });
+    } else if (id.startsWith("room:")) {
+      const room = id.slice(5) as RoomId;
+      const here = inRoom(room);
+      say({
+        portrait: ROOMS[room].icon,
+        name: ROOMS[room].name,
+        owner: "?",
+        lines: [
+          `The ${ROOMS[room].name.toLowerCase()}: agents come here when they're ${ROOMS[room].blurb}.`,
+          here.length ? `Here now: ${here.map((h) => `${h.avatar} ${h.name}`).join(", ")}.` : "Nobody here right now.",
+        ],
       });
     } else if (id === "board") {
       say({
@@ -380,13 +398,13 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       <header className="hud">
         <span className="logo">AGENT HQ</span>
         <span className="stats">
-          {WINGS.map((w) => (
-            <span key={w.owner} style={tint(w.owner)} className="stat">
-              ⚡{active.filter((h) => h.owner === w.owner).length} {w.owner.toUpperCase()}
-              <span className="xpbar" title={`${xp(w.owner)} XP`}>
-                <span style={{ width: `${(xp(w.owner) / maxXp) * 100}%` }} />
+          {OWNERS.map((o) => (
+            <span key={o} style={tint(o)} className="stat">
+              ⚡{active.filter((h) => h.owner === o).length} {o.toUpperCase()}
+              <span className="xpbar" title={`${xp(o)} XP`}>
+                <span style={{ width: `${(xp(o) / maxXp) * 100}%` }} />
               </span>
-              {xp(w.owner)}XP
+              {xp(o)}XP
             </span>
           ))}
           <span className="stat">📜 {state.quests?.length ?? "?"}</span>
@@ -409,20 +427,35 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       </header>
 
       <div className="stage" ref={stage} aria-label="Office map" onPointerDown={clickMap}>
-        {WINGS.map((w) => (
-          <div key={w.owner} className="wing" style={{ ...tint(w.owner), left: `${w.left}%` }}>
-            <span className="sign">{w.owner.toUpperCase()}&apos;S WING</span>
-          </div>
-        ))}
-        <div className="lounge">
-          <span className="sign">BREAK ROOM</span>
-        </div>
+        {ROOM_IDS.map((id) => {
+          const r = ROOMS[id];
+          const box = rect(r.col, r.row);
+          return (
+            <div
+              key={id}
+              className={`room${inRoom(id).length ? "" : " empty"}`}
+              style={{ left: `${box.left}%`, top: `${box.top}%`, width: `${box.width}%`, height: `${box.height}%`, "--floor": r.floor } as CSSProperties}
+            >
+              <span className={near?.id === `room:${id}` ? "sign glow" : "sign"}>
+                {r.icon} {r.name} <i>{inRoom(id).length}</i>
+              </span>
+              {r.props.map((icon, i) => (
+                <span key={icon} className="prop deco" style={at({ left: i ? 88 : 12, top: 85 })}>
+                  {icon}
+                </span>
+              ))}
+            </div>
+          );
+        })}
         {Object.entries(PROPS).map(([id, p]) => (
           <span key={id} className={near?.id === id ? "prop glow" : "prop"} style={at(p.at)}>
             {p.icon}
           </span>
         ))}
-        <div className={near?.id === "board" ? "board glow" : "board"}>
+        <div
+          className={near?.id === "board" ? "board glow" : "board"}
+          style={{ left: `${BOARD_RECT.left}%`, top: `${BOARD_RECT.top}%`, width: `${BOARD_RECT.width}%`, height: `${BOARD_RECT.height}%` }}
+        >
           <span className="sign">QUEST BOARD</span>
           <div className="pins">
             {state.quests === null && <p className="board-empty">Board unreadable: {state.questError}</p>}
@@ -438,23 +471,6 @@ export default function HQ({ initial }: { initial: HQState | null }) {
 
         <div className={`sky ${night}`} aria-hidden />
 
-        {WINGS.flatMap((w) =>
-          Array.from({ length: DESKS_PER_WING }, (_, i) => {
-            const p = deskAt(w.left, i);
-            const owner = seated.get(`${w.owner}-${i}`);
-            const on = owner?.active;
-            return (
-              <div key={`${w.owner}-${i}`} className={on ? "desk on" : "desk"} style={{ ...at(p), ...tint(w.owner) }}>
-                <span className="monitor">{on && <span className="code" />}</span>
-                {owner?.quests.map((n) => (
-                  <span key={n} className="scroll">📜#{n}</span>
-                ))}
-                {owner && !on && <span className="plate">{owner.name}</span>}
-              </div>
-            );
-          }),
-        )}
-
         {heroes.map((h, i) => (
           <button
             key={h.name}
@@ -466,6 +482,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             <span className="tag">
               <i>Lv{h.level}</i> {h.name}
             </span>
+            <span className="badge">{ROOMS[h.activity].icon}</span>
             <span className="sprite" style={{ animationDelay: `${-i * 0.7}s`, animationDuration: `${5 + (i % 4)}s` }}>
               {h.avatar}
             </span>
@@ -478,7 +495,8 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             ) : (
               <span className="zz" aria-hidden>z</span>
             )}
-            {h.active && <span className="speech">{h.doing}</span>}
+            {h.quests.length > 0 && <span className="scroll">📜#{h.quests.join(" #")}</span>}
+            <span className="speech">{h.doing}</span>
           </button>
         ))}
 
