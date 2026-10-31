@@ -114,6 +114,9 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
   display: none; z-index: 8;
 }
 .hero:hover .speech, .hero:focus-visible .speech, .hero.glow .speech { display: -webkit-box; }
+/* Working agents always carry a one-line bubble of their latest message; hover shows two lines */
+.hero.working:not(:has(.ask)) .speech { display: -webkit-box; -webkit-line-clamp: 1; width: 17cqmin; font-size: 1.5cqmin; opacity: .92; }
+.hero.working:hover .speech, .hero.working.glow .speech { -webkit-line-clamp: 2; width: 22.4cqmin; font-size: 2cqmin; opacity: 1; }
 .badge {
   position: absolute; left: -1.92cqmin; top: 3.2cqmin; font-size: 2.4cqmin;
   background: #000; border: 0.32cqmin solid var(--owner); padding: 0.24cqmin; line-height: 1;
