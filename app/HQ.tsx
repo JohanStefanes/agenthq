@@ -612,6 +612,9 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const mood = weather(heroes, merged === null || replaying ? Infinity : now - merged);
   const partying = party && now - party.at < PARTY_MS ? party : null;
   const crown = champ(heroes);
+  // The construction site grows a floor per open PR and per builder, and is topped out for a while after a merge.
+  const floors = Math.min(5, (state.quests?.length ?? 0) + heroes.filter((h) => h.activity === "building").length);
+  const toppedOut = mood === "rainbow";
   const hatOf = (h: Hero) => (h.name === crown ? "👑" : hat(h.level));
 
   const inRoom = (room: RoomId) => heroes.filter((h) => h.activity === room);
@@ -715,6 +718,9 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         lines: [
           `${PLACES[room].icon} ${PLACES[room].name}: agents come here when they're ${PLACES[room].blurb}.`,
           here.length ? `Here now: ${here.map((h) => `${h.avatar} ${h.name}`).join(", ")}.` : "Nobody here right now.",
+          ...(room === "building"
+            ? [toppedOut ? "🏢 Topped out! A PR just merged." : `🧱 The site is ${floors} floor${floors === 1 ? "" : "s"} high: one per open PR and builder. The next merge tops it out.`]
+            : []),
         ],
       });
     } else if (id === "board") {
@@ -870,9 +876,16 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             const p = PLACES[id];
             return (
               <div key={id} className={inRoom(id).length ? "place" : "place empty"}>
-                <span className="landmark" style={at(p.at, { zIndex: depth(p.at) })}>
-                  <Px e={p.landmark} />
+                <span className="landmark" style={at(p.at, { zIndex: depth(p.at), ...(id === "building" && { scale: `${0.8 + floors * 0.08}` }) })}>
+                  <Px e={id === "building" && toppedOut ? "🏢" : p.landmark} />
                 </span>
+                {id === "building" && !toppedOut && floors > 0 && (
+                  <span className="floors" style={at(off(p.at, 6.5, 1), { zIndex: depth(p.at) + 1 })} title={`${floors} floor${floors > 1 ? "s" : ""} under construction`}>
+                    {Array.from({ length: floors }, (_, i) => (
+                      <Px key={i} e="🧱" />
+                    ))}
+                  </span>
+                )}
                 <button
                   type="button"
                   className={near?.id === `room:${id}` ? "sign glow" : "sign"}

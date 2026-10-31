@@ -403,3 +403,8 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
   90% { opacity: 1; }
   100% { left: var(--x1); top: var(--y1); opacity: 0; }
 }
+
+/* Construction site: bricks stack up beside the crane, one per open PR and builder */
+.floors { position: absolute; translate: -50% -100%; display: flex; flex-direction: column-reverse; font-size: 2.8cqmin; line-height: 1; pointer-events: auto; filter: drop-shadow(0.4cqmin 0.4cqmin 0 #0008); }
+.floors .px:last-child { animation: pop .5s steps(4); }
+.landmark { transition: scale 1s steps(5); }
