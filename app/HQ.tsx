@@ -15,16 +15,16 @@ type Point = { left: number; top: number };
 type Me = "Johan" | "Dion" | "watch";
 type RoomId = Hero["activity"];
 
-// Agents walk to the room that matches what they're doing (see lib/activity.ts); idle agents go to the break room.
+// Agents walk to the room that matches what they're doing (see lib/activity.ts); idle agents go to the idle room.
 const ROOMS: Record<RoomId, { name: string; icon: string; col: number; row: number; floor: string; props: string[]; blurb: string }> = {
-  building: { name: "WORKSHOP", icon: "🔨", col: 0, row: 0, floor: "#2b2945", props: ["🛠️", "🧱"], blurb: "building and improving features" },
-  fixing: { name: "REPAIR SHOP", icon: "🔧", col: 1, row: 0, floor: "#3b2626", props: ["🧰", "🐛"], blurb: "fixing bugs and failing checks" },
-  reviewing: { name: "REVIEW LAB", icon: "🔍", col: 2, row: 0, floor: "#1d3236", props: ["🔬", "🧪"], blurb: "checking PRs and running tests" },
-  shipping: { name: "LAUNCH PAD", icon: "🚀", col: 3, row: 0, floor: "#26283d", props: ["🛰️", "📦"], blurb: "merging and shipping" },
-  planning: { name: "WAR ROOM", icon: "🗺️", col: 0, row: 1, floor: "#35311d", props: ["🗺️", "☎️"], blurb: "planning and picking up new tasks" },
-  waiting: { name: "WAITING ROOM", icon: "⏳", col: 1, row: 1, floor: "#2c2c30", props: ["🪑", "📰"], blurb: "waiting for a review or an unblock" },
-  resting: { name: "BREAK ROOM", icon: "🛋️", col: 2, row: 1, floor: "#2d3b2f", props: [], blurb: "idle for 15+ minutes" },
-  retired: { name: "HALL OF FAME", icon: "🏛️", col: 3, row: 1, floor: "#3a3324", props: ["🏆", "🖼️"], blurb: "done: their session ended over 2 hours ago" },
+  building: { name: "BUILDING", icon: "🔨", col: 0, row: 0, floor: "#2b2945", props: ["🛠️", "🧱"], blurb: "building and improving features" },
+  fixing: { name: "FIXING BUGS", icon: "🔧", col: 1, row: 0, floor: "#3b2626", props: ["🧰", "🐛"], blurb: "fixing bugs and failing checks" },
+  reviewing: { name: "REVIEWING PRS", icon: "🔍", col: 2, row: 0, floor: "#1d3236", props: ["🔬", "🧪"], blurb: "checking PRs and running tests" },
+  shipping: { name: "MERGING", icon: "🚀", col: 3, row: 0, floor: "#26283d", props: ["🛰️", "📦"], blurb: "merging and shipping" },
+  planning: { name: "NEW TASK", icon: "🗺️", col: 0, row: 1, floor: "#35311d", props: ["🗺️", "☎️"], blurb: "planning and picking up new tasks" },
+  waiting: { name: "WAITING", icon: "⏳", col: 1, row: 1, floor: "#2c2c30", props: ["🪑", "📰"], blurb: "waiting for a review or an unblock" },
+  resting: { name: "IDLE", icon: "🛋️", col: 2, row: 1, floor: "#2d3b2f", props: [], blurb: "idle for 15+ minutes" },
+  retired: { name: "FINISHED", icon: "🏛️", col: 3, row: 1, floor: "#3a3324", props: ["🏆", "🖼️"], blurb: "done: their session ended over 2 hours ago" },
 };
 const ROOM_IDS = Object.keys(ROOMS) as RoomId[];
 
@@ -134,7 +134,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         const before = was.get(h.name);
         if (!before || before === h.activity) return;
         const room = ROOMS[h.activity];
-        if (h.activity === "retired") push(`🏛️ ${h.name} entered the Hall of Fame`, h.owner, "win");
+        if (h.activity === "retired") push(`🏛️ ${h.name} finished (session ended)`, h.owner, "win");
         else if (h.activity === "resting") push(`☕ ${h.name} went on a break`, h.owner, "blip");
         else if (before === "resting" || before === "retired") push(`⚡ ${h.name} clocked in → ${room.icon} ${room.name}`, h.owner, "chime");
         else push(`${room.icon} ${h.name} walked to the ${room.name}`, h.owner, "blip");
@@ -459,7 +459,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
           className={near?.id === "board" ? "board glow" : "board"}
           style={{ left: `${BOARD_RECT.left}%`, top: `${BOARD_RECT.top}%`, width: `${BOARD_RECT.width}%`, height: `${BOARD_RECT.height}%` }}
         >
-          <span className="sign">QUEST BOARD</span>
+          <span className="sign">OPEN PRS</span>
           <div className="pins">
             {state.quests === null && <p className="board-empty">Board unreadable: {state.questError}</p>}
             {state.quests && waiting.length === 0 && <p className="board-empty">All quests taken 🎉</p>}
