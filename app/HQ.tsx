@@ -98,10 +98,10 @@ function makeTrees() {
 }
 
 // Ground is painted pixel by pixel into a tiny canvas and scaled up without smoothing: that is the pixel-art look.
-const GH = 120;
+const GH = 240; // pixels down the map; higher = finer pixels
 const ROAD_DOTS = ROADS.flatMap(({ from, mid, to }) =>
-  Array.from({ length: 60 }, (_, i) => {
-    const t = i / 59;
+  Array.from({ length: 200 }, (_, i) => {
+    const t = i / 199;
     const u = 1 - t;
     return { left: u * u * from.left + 2 * u * t * mid.left + t * t * to.left, top: u * u * from.top + 2 * u * t * mid.top + t * t * to.top };
   }),
@@ -113,6 +113,18 @@ function paintGround() {
   const cached = painted.get(GW);
   if (cached) return cached;
   const img = new ImageData(GW, GH);
+  // Distance to the nearest road, stamped around each road dot: far cheaper than measuring every pixel to every dot.
+  const roadDist = new Float32Array(GW * GH).fill(99);
+  const r = Math.ceil((2.4 * GH) / 100);
+  for (const d of ROAD_DOTS) {
+    const cx = Math.floor((d.left / 100) * GW);
+    const cy = Math.floor((d.top / 100) * GH);
+    for (let y = Math.max(0, cy - r); y <= Math.min(GH - 1, cy + r); y++)
+      for (let x = Math.max(0, cx - r); x <= Math.min(GW - 1, cx + r); x++) {
+        const v = dist({ left: ((x + 0.5) / GW) * 100, top: ((y + 0.5) / GH) * 100 }, d);
+        if (v < roadDist[y * GW + x]) roadDist[y * GW + x] = v;
+      }
+  }
   for (let y = 0; y < GH; y++)
     for (let x = 0; x < GW; x++) {
       const p = { left: ((x + 0.5) / GW) * 100, top: ((y + 0.5) / GH) * 100 };
@@ -125,7 +137,7 @@ function paintGround() {
         const edge = p.left > shore ? p.left - shore < 0.8 : lake > 0.8;
         rgb = edge ? [143, 208, 255] : noise % 23 === 0 ? [120, 180, 240] : [47, 116, 184];
       } else {
-        const road = Math.min(...ROAD_DOTS.map((d) => dist(p, d)));
+        const road = roadDist[y * GW + x];
         const place = ROOM_IDS.find((id) => ((p.left - PLACES[id].at.left) / (11 / RATIO)) ** 2 + ((p.top - PLACES[id].at.top) / 10) ** 2 < 1);
         if (road < 1.5) rgb = [179 + n * 3, 144 + n * 3, 98 + n * 2];
         else if (road < 2.3) rgb = [95, 74, 44];
@@ -149,14 +161,14 @@ function pixelate(emoji: string) {
   let url = sprites.get(emoji);
   if (url) return url;
   const c = document.createElement("canvas");
-  c.width = c.height = 20;
+  c.width = c.height = 32;
   const g = c.getContext("2d");
   if (!g) return null;
-  g.font = "16px serif";
+  g.font = "26px serif";
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.fillText(emoji, 10, 11);
-  const d = g.getImageData(0, 0, 20, 20);
+  g.fillText(emoji, 16, 18);
+  const d = g.getImageData(0, 0, 32, 32);
   for (let i = 3; i < d.data.length; i += 4) d.data[i] = d.data[i] > 100 ? 255 : 0;
   g.putImageData(d, 0, 0);
   url = c.toDataURL();
