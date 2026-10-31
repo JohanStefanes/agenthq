@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent } from "react";
 import { activity } from "@/lib/activity";
+import { champ, hat, weather, type Weather } from "@/lib/mood";
 import type { Owner } from "@/lib/owner";
 import { setMuted, sfx, type Sound } from "@/lib/sfx";
 import type { HQState, Hero, Past } from "@/lib/state";
@@ -35,7 +36,7 @@ const PLACES: Record<RoomId, { name: string; icon: string; landmark: string; at:
   shipping: { name: "MERGING", icon: "🚀", landmark: "🚀", at: { left: 83, top: 58 }, ground: "#a08f62", props: ["📦", "⚓"], blurb: "merging and shipping" },
   waiting: { name: "WAITING", icon: "⏳", landmark: "🚏", at: { left: 27, top: 51 }, ground: "#6f7a5a", props: ["🪑", "📰"], blurb: "waiting for a review or an unblock" },
   resting: { name: "IDLE", icon: "🔥", landmark: "🔥", at: { left: 17, top: 79 }, ground: "#5f7f4f", props: [], blurb: "idle for 15+ minutes" },
-  retired: { name: "FINISHED", icon: "🏛️", landmark: "🏛️", at: { left: 64, top: 82 }, ground: "#7d7466", props: ["🏆", "🕯️"], blurb: "done: their session ended over 2 hours ago" },
+  retired: { name: "GRAVEYARD", icon: "🪦", landmark: "⛪", at: { left: 64, top: 82 }, ground: "#5d6b4f", props: ["🕯️", "🥀"], blurb: "retired: their session ended over 2 hours ago" },
 };
 // Place ids in drawing order; the town square (planning) is the hub every road starts from.
 const ROOM_IDS = Object.keys(PLACES) as RoomId[];
@@ -51,6 +52,9 @@ const SEA = 92; // everything right of this is water
 const SPAWN: Record<string, Point> = { Johan: { left: 46, top: 60 }, Dion: { left: 54, top: 60 } };
 const spawn = (who: string): Point => ({ ...(SPAWN[who] ?? { left: 50, top: 62 }) });
 const SPOTS = 6; // per place; the sign still counts everyone, the longest-idle extras are hidden
+// Retired agents get a gravestone instead of a spot: two rows below the chapel, newest first.
+const GRAVE_COLS = 9;
+const GRAVES = GRAVE_COLS * 2;
 // Offset a point; `left` is in design-width %, scaled to the map's real shape.
 const off = (p: Point, left: number, top: number) => ({ left: p.left + left * (DESIGN / RATIO), top: p.top + top });
 // Clickable props around the campfire, laid out relative to it.
@@ -67,6 +71,16 @@ const WATER = [
   { at: { left: 97, top: 72 }, icon: "🐋" },
   { at: { left: 38, top: 81 }, icon: "🦆" },
 ];
+
+// What each weather means, for the dock.
+const MOOD: Record<Weather, { icon: string; label: string }> = {
+  rainbow: { icon: "🌈", label: "a PR just merged" },
+  rain: { icon: "🌧️", label: "someone is stuck or needs you" },
+  sun: { icon: "☀️", label: "most agents are working" },
+  clouds: { icon: "☁️", label: "quiet at HQ" },
+};
+// How long fireworks and the banner stay up.
+const PARTY_MS = 6000;
 
 // Distance in h, with width converted so a circle stays round on a wide screen.
 const dist = (a: Point, b: Point) => Math.hypot((a.left - b.left) * RATIO, a.top - b.top);
@@ -283,6 +297,8 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const [replayPlaying, setReplayPlaying] = useState(false);
   const [compose, setCompose] = useState<string | null>(null);
   const [sendState, setSendState] = useState<{ busy: boolean; error?: string; ok?: boolean }>({ busy: false });
+  const [party, setParty] = useState<{ at: number; text: string; where: Point } | null>(null);
+  const [merged, setMerged] = useState<number | null>(null);
   const password = useRef("");
   const notifyRef = useRef(false);
   notifyRef.current = notify;
@@ -361,8 +377,10 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         const before = was.get(h.name);
         if (!before || before === h.activity) return;
         const room = PLACES[h.activity];
-        if (h.activity === "retired") push(`🏛️ ${h.name} finished (session ended)`, h.owner, "win");
-        else if (h.activity === "resting") push(`☕ ${h.name} went on a break`, h.owner, "blip");
+        if (h.activity === "retired") {
+          push(`🪦 ${h.name} retired to the graveyard (session ended)`, h.owner, "win");
+          setParty({ at: Date.now(), text: `RIP ${h.name} · THANKS FOR SERVING!`, where: PLACES.retired.at });
+        } else if (h.activity === "resting") push(`☕ ${h.name} went on a break`, h.owner, "blip");
         else if (before === "resting" || before === "retired") push(`⚡ ${h.name} clocked in → ${room.icon} ${room.name}`, h.owner, "chime");
         else push(`${room.icon} ${h.name} walked to the ${room.name}`, h.owner, "blip");
       });
@@ -370,7 +388,12 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         const open = new Set(b.quests.map((q) => q.number));
         a.quests
           .filter((q) => !open.has(q.number))
-          .forEach((q) => push(`🏆 Quest complete! #${q.number} ${q.title}`, "?", "win"));
+          .forEach((q) => {
+            // shortcut: a PR closed without merging also leaves the open list and gets fireworks; ask GitHub for mergedAt if that matters.
+            push(`🏆 Quest complete! #${q.number} ${q.title}`, "?", "fanfare");
+            setParty({ at: Date.now(), text: `PR #${q.number} MERGED!`, where: PLACES.shipping.at });
+            setMerged(Date.now());
+          });
         const known = new Set(a.quests.map((q) => q.number));
         b.quests
           .filter((q) => !known.has(q.number))
@@ -381,6 +404,9 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         .filter((c) => !seen.has(c.id))
         .slice(0, 2)
         .forEach((c) => push(`💬 ${c.sender}: ${c.text}`, c.owner, "blip"));
+      const king = champ(b.heroes);
+      const crowned = b.heroes.find((h) => h.name === king);
+      if (crowned && king !== champ(a.heroes)) push(`👑 ${crowned.name} took the crown!`, crowned.owner, "coin");
     };
 
     setClock(Date.now());
@@ -532,6 +558,10 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const heroes = replaying ? heroesAt(state.heroes, past, replayAt) : state.heroes;
   const firstTs = past?.length ? Date.parse(past[past.length - 1].ts) : now;
   const xp = (o: Owner) => heroes.filter((h) => h.owner === o).reduce((sum, h) => sum + h.level, 0);
+  const mood = weather(heroes, merged === null || replaying ? Infinity : now - merged);
+  const partying = party && now - party.at < PARTY_MS ? party : null;
+  const crown = champ(heroes);
+  const hatOf = (h: Hero) => (h.name === crown ? "👑" : hat(h.level));
 
   const inRoom = (room: RoomId) => heroes.filter((h) => h.activity === room);
   // Most recently active first, so a full room hides the agents that have been gone longest.
@@ -539,7 +569,11 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     inRoom(room)
       .sort((a, b) => b.lastActive.localeCompare(a.lastActive))
       .slice(0, SPOTS);
-  const visible = ROOM_IDS.flatMap(shown);
+  const visible = ROOM_IDS.filter((id) => id !== "retired").flatMap(shown);
+  const graves = inRoom("retired")
+    .sort((a, b) => b.lastActive.localeCompare(a.lastActive))
+    .slice(0, GRAVES);
+  const graveAt = (i: number) => off(PLACES.retired.at, ((i % GRAVE_COLS) - (GRAVE_COLS - 1) / 2) * 4.2, 7 + Math.floor(i / GRAVE_COLS) * 5);
   // Agents stand in an arc around the landmark, below and beside it, so the sign above stays readable.
   const spot = (h: Hero) => {
     const mates = shown(h.activity);
@@ -560,10 +594,18 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     .map((o) => ({ o, all: heroes.filter((h) => h.owner === o), on: heroes.filter((h) => h.owner === o && h.active).length }))
     .sort((a, b) => b.all.length - a.all.length);
   const resting = heroes.filter((h) => h.activity === "resting").length;
+  // The XP race: each team's bar grows with the messages its agents sent.
+  const race = teams.map((t) => ({ o: t.o, xp: xp(t.o) })).filter((t) => t.xp > 0);
   const time = (ts: string) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  const day = (ts: string) => new Date(ts).toLocaleDateString([], { day: "numeric", month: "short" });
+  // From first registration to last sign of life: times on the stone if it was one day, dates if it spanned more.
+  const served = (h: Hero) =>
+    day(h.since) === day(h.lastActive) ? `${time(h.since)}–${time(h.lastActive)}` : `${day(h.since)}–${day(h.lastActive)}`;
+  const servedFull = (h: Hero) => `${day(h.since)} ${time(h.since)} – ${day(h.lastActive)} ${time(h.lastActive)}`;
 
   targets.current = [
     ...visible.map((h) => ({ id: `hero:${h.name}`, at: spot(h), label: `Talk to ${h.name}` })),
+    ...graves.map((h, i) => ({ id: `hero:${h.name}`, at: graveAt(i), label: `Read ${h.name}'s gravestone` })),
     ...ROOM_IDS.map((id) => ({ id: `room:${id}`, at: signAt(id), label: `Read the ${PLACES[id].name} sign` })),
     { id: "board", at: BOARD, label: "Read the quest board" },
     ...Object.entries(PROPS).map(([id, p]) => ({ id, at: p.at, label: p.label })),
@@ -586,6 +628,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         owner: h.owner,
         lines: [
           ...(h.asks ? [`❗ I need you: ${h.asks}`] : []),
+          ...(h.name === crown ? ["👑 I've sent the most messages lately, so the crown is mine!"] : []),
           ...(h.stale ? [`🕸️ I've gone quiet but still hold ${h.files.length} file${h.files.length > 1 ? "s" : ""}. Maybe my session died?`] : []),
           ...(h.active
           ? [
@@ -596,7 +639,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                 : "No quest on my desk. Point me at the quest board!",
             ]
           : h.activity === "retired"
-            ? [`My shift is over. My session ended ${ago(h.lastActive, now)}. 🏛️`, `My last words: ${h.doing}`]
+            ? [`🪦 Here lies ${h.name}, ${h.tool} agent. Served ${servedFull(h)}.`, `Last words: ${h.doing}`]
             : [`Zzz… (${h.name} has been resting since ${ago(h.lastActive, now)}.)`, `Last thing on my mind: ${h.doing}`]),
           ...(h.files.length ? [`🔒 My files: ${h.files.join(", ")}`] : []),
         ],
@@ -819,6 +862,52 @@ export default function HQ({ initial }: { initial: HQState | null }) {
           </div>
 
           <div className={`sky ${night}`} aria-hidden />
+          <div className={`weather ${mood}`} aria-hidden>
+            {(mood === "clouds" || mood === "rain") &&
+              [12, 45, 78].map((left, i) => (
+                <span key={left} className="cloud" style={{ left: `${left}%`, top: `${6 + (i % 2) * 6}%`, animationDelay: `${-i * 9}s` }}>
+                  <Px e="☁️" />
+                </span>
+              ))}
+            {mood === "sun" && night === "day" && (
+              <span className="sun">
+                <Px e="☀️" />
+              </span>
+            )}
+            {mood === "rainbow" && (
+              <span className="rainbow" style={at(off(PLACES.shipping.at, -4, -20))}>
+                <Px e="🌈" />
+              </span>
+            )}
+          </div>
+          {partying && (
+            <div key={partying.at} className="fireworks" style={at(partying.where)} aria-hidden>
+              {["#ffd75e", "#ff6ad5", "#5eead4"].map((c) => (
+                <span key={c} className="burst" style={{ "--c": c } as CSSProperties}>
+                  {Array.from({ length: 12 }, (_, i) => (
+                    <i key={i} style={{ "--a": `${i * 30}deg` } as CSSProperties} />
+                  ))}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {graves.map((h, i) => (
+            <button
+              key={h.name}
+              type="button"
+              className={near?.id === `hero:${h.name}` ? "grave glow" : "grave"}
+              style={{ ...at(graveAt(i), { zIndex: depth(graveAt(i)) }), ...tint(h.owner) }}
+              onClick={() => talkTo(`hero:${h.name}`)}
+              title={`${h.name} · ${h.owner === "?" ? "owner unknown" : `${h.owner}'s agent`} · Lv${h.level} · ${servedFull(h)}`}
+            >
+              <span className="tag">
+                <Own o={h.owner} /> {h.name} · Lv{h.level}
+              </span>
+              <Px e="🪦" />
+              <small>{served(h)}</small>
+            </button>
+          ))}
 
           {visible.map((h, i) => (
             <button
@@ -842,6 +931,11 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                 <Px e={PLACES[h.activity].icon} />
               </span>
               <span className="sprite" style={{ animationDelay: `${-i * 0.7}s`, animationDuration: `${5 + (i % 4)}s` }}>
+                {hatOf(h) && (
+                  <span className={h.name === crown ? "hat crown" : "hat"} title={h.name === crown ? "Top agent" : `Lv${h.level} hat`}>
+                    <Px e={hatOf(h)!} />
+                  </span>
+                )}
                 <Px e={h.avatar} />
               </span>
               {h.active ? (
@@ -980,6 +1074,12 @@ export default function HQ({ initial }: { initial: HQState | null }) {
           </div>
         )}
 
+        {partying && (
+          <div key={partying.at} className="banner" role="status">
+            🎉 {partying.text} 🎉
+          </div>
+        )}
+
         <div className="toasts" aria-live="polite">
           {toasts.map((t) => (
             <div key={t.id} className="toast" style={tint(t.owner)}>
@@ -997,7 +1097,8 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             {clock !== null && new Date(clock).toLocaleTimeString([], { hour12: false })}
           </span>
           <span className="summary">
-            ⚡ {working} working · 💤 {resting} idle
+            ⚡ {working} working · 💤 {resting} idle ·{" "}
+            <span title={`Weather: ${MOOD[mood].label}`}>{MOOD[mood].icon}</span>
           </span>
           {asking.length > 0 && (
             <span className="needs">
@@ -1017,6 +1118,13 @@ export default function HQ({ initial }: { initial: HQState | null }) {
               </span>
             ))}
           </span>
+          {race.length > 1 && (
+            <span className="race" title={race.map((t) => `${t.o} ${t.xp} XP`).join(" vs ")}>
+              {race.map((t) => (
+                <i key={t.o} style={{ ...tint(t.o), flexGrow: t.xp }} />
+              ))}
+            </span>
+          )}
           <span className="controls">
             <button type="button" className="hud-btn" onClick={toggleMute} aria-label={muted ? "Turn sound on" : "Mute"}>
               {muted ? "🔇" : "🔊"}

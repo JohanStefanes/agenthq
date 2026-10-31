@@ -1,0 +1,28 @@
+// Weather, hats and the crown: how the world shows the team's mood and its busiest agents.
+type Agent = { name: string; active: boolean; activity: string; asks: string | null; level: number };
+
+export type Weather = "rainbow" | "rain" | "sun" | "clouds";
+
+// A rainbow stays this long after a PR merges.
+export const RAINBOW_MS = 10 * 60 * 1000;
+
+// Rainbow after a merge, rain while someone needs you or most of the team is stuck, sun while most work, clouds when it's quiet.
+export function weather(agents: Agent[], msSinceMerge = Infinity): Weather {
+  if (msSinceMerge < RAINBOW_MS) return "rainbow";
+  const working = agents.filter((a) => a.active).length;
+  const waiting = agents.filter((a) => a.activity === "waiting").length;
+  if (agents.some((a) => a.asks) || (waiting > 0 && waiting * 2 >= working)) return "rain";
+  const around = agents.filter((a) => a.activity !== "retired").length;
+  return working > 0 && working * 2 >= around ? "sun" : "clouds";
+}
+
+// A hat for every few levels (one level per recent message).
+export function hat(level: number) {
+  return level >= 10 ? "🎩" : level >= 6 ? "🎓" : level >= 3 ? "🧢" : null;
+}
+
+// The agent with the highest level wears the crown; nobody does on a tie or before anyone has spoken.
+export function champ(agents: Agent[]) {
+  const [first, second] = [...agents].sort((a, b) => b.level - a.level);
+  return first && first.level > 1 && first.level !== second?.level ? first.name : null;
+}

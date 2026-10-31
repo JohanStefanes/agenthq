@@ -331,3 +331,60 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 }
 .replay b { font-family: var(--font-title); font-weight: 400; font-size: 12px; color: #ffd75e; white-space: nowrap; }
 .replay input { flex: 1; min-width: 0; accent-color: #ffd75e; }
+
+/* Mood weather: over the night tint, under the people's name tags */
+.weather { position: absolute; inset: 0; pointer-events: none; z-index: 1995; overflow: hidden; }
+.weather.rain {
+  background: repeating-linear-gradient(105deg, transparent 0 1.6cqmin, #b8d8ff55 1.6cqmin 1.84cqmin) 0 0 / 4cqmin 4cqmin, rgba(20, 30, 60, .18);
+  animation: rain .4s steps(4) infinite;
+}
+.cloud { position: absolute; font-size: 9.6cqmin; line-height: 1; opacity: .85; animation: drift 27s linear infinite alternate; }
+.rain .cloud { filter: brightness(.55); }
+.sun { position: absolute; left: 3%; top: 4%; font-size: 9.6cqmin; line-height: 1; animation: glow 2s steps(2) infinite; }
+.rainbow { position: absolute; translate: -50% -50%; font-size: 16cqmin; line-height: 1; opacity: .9; animation: pop .6s steps(4); }
+@keyframes rain { to { background-position: -1cqmin 4cqmin, 0 0; } }
+@keyframes drift { to { translate: 12cqmin 0; } }
+@keyframes glow { 50% { filter: drop-shadow(0 0 2.4cqmin #ffd75e); } }
+
+/* Fireworks: three bursts of pixel sparks over the place, and a banner across the map */
+.fireworks { position: absolute; z-index: 2050; pointer-events: none; }
+.burst { position: absolute; left: 0; top: -14cqmin; }
+.burst:nth-child(2) { left: -9cqmin; top: -21cqmin; }
+.burst:nth-child(3) { left: 9cqmin; top: -19cqmin; }
+.burst i {
+  position: absolute; width: 1.6cqmin; height: 1.6cqmin; background: var(--c); box-shadow: 0 0 1cqmin var(--c);
+  opacity: 0; animation: spark 1.5s steps(8) infinite;
+}
+.burst:nth-child(2) i { animation-delay: .5s; }
+.burst:nth-child(3) i { animation-delay: 1s; }
+@keyframes spark {
+  0% { transform: rotate(var(--a)) translateY(0); opacity: 1; }
+  80% { opacity: 1; }
+  100% { transform: rotate(var(--a)) translateY(-8cqmin); opacity: 0; }
+}
+.banner {
+  position: absolute; left: 50%; top: 18%; translate: -50% 0; z-index: 35; pointer-events: none; white-space: nowrap;
+  font-family: var(--font-title); font-size: 3.2cqmin; padding: 1.6cqmin 3.2cqmin;
+  background: #000; color: #ffd75e; border: 0.64cqmin solid #ffd75e; box-shadow: 0 0 0 0.48cqmin #000, 0 0 4cqmin #ffd75e88;
+  animation: pop .4s steps(4), blink 1s steps(2) 4 .4s;
+}
+
+/* Hats by level, a crown for the top agent */
+.sprite { position: relative; }
+.hat { position: absolute; left: 50%; bottom: 72%; translate: -50% 0; font-size: 0.5em; line-height: 1; }
+.hat.crown { font-size: 0.6em; filter: drop-shadow(0 0 0.8cqmin #ffd75e); }
+
+/* XP race: one bar per team, sized by its agents' messages */
+.race { flex: none; display: flex; height: 8px; margin: -2px 0; border: 2px solid #000; }
+.race i { min-width: 6px; background: var(--owner); }
+
+/* Graveyard: a stone per retired agent with its serving time; name, owner and level on hover */
+.grave {
+  position: absolute; translate: -50% -50%; display: flex; flex-direction: column; align-items: center;
+  background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; line-height: 1;
+  font-size: 3.6cqmin; filter: drop-shadow(0.4cqmin 0.4cqmin 0 #0008);
+}
+.grave small { font-size: 1.3cqmin; padding: 0.16cqmin 0.4cqmin; background: #000b; color: #e8dcb5; white-space: nowrap; }
+.grave .tag { position: absolute; bottom: 100%; display: none; font-size: 1.2cqmin; }
+.grave:hover, .grave:focus-visible, .grave.glow { z-index: 2100 !important; outline: none; }
+.grave:hover .tag, .grave:focus-visible .tag, .grave.glow .tag { display: block; }
