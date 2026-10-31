@@ -269,3 +269,11 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
   .brand .hint { display: none; }
   .chat, .quests { overflow: visible; }
 }
+
+/* Owner chip: the team's color with its name, so every agent says whose it is */
+.own { display: inline-block; padding: 0 0.35em; background: var(--owner); color: #000; font-family: var(--font-title); font-weight: 400; font-size: 0.8em; line-height: 1.5; vertical-align: 0.05em; }
+.tag .own { font-size: 0.95em; margin-right: 0.15em; }
+.teams { display: flex; flex-direction: column; gap: 3px; }
+.team { color: var(--text); }
+.pane .own { font-size: 9px; line-height: 15px; vertical-align: 2px; }
+.team .own { min-width: 52px; text-align: center; }

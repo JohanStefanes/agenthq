@@ -185,6 +185,8 @@ function Px({ e }: { e: string }) {
 
 const at = (p: Point, extra?: CSSProperties) => ({ left: `${+p.left.toFixed(2)}%`, top: `${+p.top.toFixed(2)}%`, ...extra }) as CSSProperties;
 const tint = (o: Owner) => ({ "--owner": color(o) }) as CSSProperties;
+// Whose agent it is, as a small colored chip next to the name.
+const Own = ({ o }: { o: Owner }) => <b className="own">{o === "?" ? "?" : o.toUpperCase()}</b>;
 function ago(ts: string, now: number) {
   const s = Math.max(0, Math.round((now - Date.parse(ts)) / 1000));
   if (s < 60) return "just now";
@@ -464,6 +466,10 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const PROPS = props();
   const board = boardRect();
   const working = heroes.filter((h) => h.active).length;
+  // Teams, biggest first: who owns how many agents, and how many of them are working.
+  const teams = [...new Set(heroes.map((h) => h.owner))]
+    .map((o) => ({ o, all: heroes.filter((h) => h.owner === o), on: heroes.filter((h) => h.owner === o && h.active).length }))
+    .sort((a, b) => b.all.length - a.all.length);
   const resting = heroes.filter((h) => h.activity === "resting").length;
   const time = (ts: string) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
@@ -487,7 +493,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       const quests = state.quests?.filter((q) => h.quests.includes(q.number)) ?? [];
       say({
         portrait: h.avatar,
-        name: `${h.name} · Lv${h.level}`,
+        name: `${h.name} · ${h.owner === "?" ? "owner unknown" : `${h.owner}'s agent`} · Lv${h.level}`,
         owner: h.owner,
         lines: h.active
           ? [
@@ -665,7 +671,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
               onClick={() => talkTo(`hero:${h.name}`)}
             >
               <span className="tag">
-                <i>Lv{h.level}</i> {h.name}
+                <Own o={h.owner} /> {h.name}
               </span>
               <span className="badge">
                 <Px e={PLACES[h.activity].icon} />
@@ -758,6 +764,13 @@ export default function HQ({ initial }: { initial: HQState | null }) {
           <span className="summary">
             ⚡ {working} working · 💤 {resting} idle
           </span>
+          <span className="teams">
+            {teams.map((t) => (
+              <span key={t.o} className="team" style={tint(t.o)} title={t.all.map((h) => h.name).join(", ")}>
+                <Own o={t.o} /> {t.all.length} agents · {t.on} working
+              </span>
+            ))}
+          </span>
           <span className="controls">
             <button type="button" className="hud-btn" onClick={toggleMute} aria-label={muted ? "Turn sound on" : "Mute"}>
               {muted ? "🔇" : "🔊"}
@@ -787,7 +800,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                   <div className="line">
                     <span className="time">{time(c.ts)}</span>
                     <button type="button" className="who" disabled={!hero} onClick={() => hero && talkTo(`hero:${hero.name}`)}>
-                      <Px e={c.avatar} /> {c.sender}
+                      <Own o={c.owner} /> <Px e={c.avatar} /> {c.sender}
                     </button>
                     {c.to.length > 0 && <span className="to">→ {c.to.join(", ")}</span>}
                   </div>
@@ -816,7 +829,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                   </a>
                   {hero ? (
                     <button type="button" className="who" onClick={() => talkTo(`hero:${hero.name}`)}>
-                      ⚔️ <Px e={hero.avatar} /> {hero.name}
+                      ⚔️ <Own o={hero.owner} /> <Px e={hero.avatar} /> {hero.name}
                     </button>
                   ) : (
                     <span className="free">waiting for an agent</span>
