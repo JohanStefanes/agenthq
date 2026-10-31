@@ -573,7 +573,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const graves = inRoom("retired")
     .sort((a, b) => b.lastActive.localeCompare(a.lastActive))
     .slice(0, GRAVES);
-  const graveAt = (i: number) => off(PLACES.retired.at, ((i % GRAVE_COLS) - (GRAVE_COLS - 1) / 2) * 4.2, 7 + Math.floor(i / GRAVE_COLS) * 5);
+  const graveAt = (i: number) => off(PLACES.retired.at, ((i % GRAVE_COLS) - (GRAVE_COLS - 1) / 2) * 4.8, 7 + Math.floor(i / GRAVE_COLS) * 5);
   // Agents stand in an arc around the landmark, below and beside it, so the sign above stays readable.
   const spot = (h: Hero) => {
     const mates = shown(h.activity);
@@ -902,10 +902,13 @@ export default function HQ({ initial }: { initial: HQState | null }) {
               title={`${h.name} · ${h.owner === "?" ? "owner unknown" : `${h.owner}'s agent`} · Lv${h.level} · ${servedFull(h)}`}
             >
               <span className="tag">
-                <Own o={h.owner} /> {h.name} · Lv{h.level}
+                <Own o={h.owner} /> Lv{h.level}
               </span>
               <Px e="🪦" />
-              <small>{served(h)}</small>
+              <small>
+                <b>{h.name}</b>
+                {served(h)}
+              </small>
             </button>
           ))}
 

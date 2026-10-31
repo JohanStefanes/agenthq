@@ -378,13 +378,14 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .race { flex: none; display: flex; height: 8px; margin: -2px 0; border: 2px solid #000; }
 .race i { min-width: 6px; background: var(--owner); }
 
-/* Graveyard: a stone per retired agent with its serving time; name, owner and level on hover */
+/* Graveyard: a stone per retired agent with its name and serving time; owner and level on hover */
 .grave {
   position: absolute; translate: -50% -50%; display: flex; flex-direction: column; align-items: center;
   background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; line-height: 1;
   font-size: 3.6cqmin; filter: drop-shadow(0.4cqmin 0.4cqmin 0 #0008);
 }
-.grave small { font-size: 1.3cqmin; padding: 0.16cqmin 0.4cqmin; background: #000b; color: #e8dcb5; white-space: nowrap; }
+.grave small { display: flex; flex-direction: column; align-items: center; font-size: 1.15cqmin; padding: 0.16cqmin 0.4cqmin; background: #000b; color: #e8dcb5; white-space: nowrap; }
+.grave small b { font-weight: 400; color: var(--owner); }
 .grave .tag { position: absolute; bottom: 100%; display: none; font-size: 1.2cqmin; }
 .grave:hover, .grave:focus-visible, .grave.glow { z-index: 2100 !important; outline: none; }
 .grave:hover .tag, .grave:focus-visible .tag, .grave.glow .tag { display: block; }
