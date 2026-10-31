@@ -299,6 +299,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const [sendState, setSendState] = useState<{ busy: boolean; error?: string; ok?: boolean }>({ busy: false });
   const [party, setParty] = useState<{ at: number; text: string; where: Point } | null>(null);
   const [merged, setMerged] = useState<number | null>(null);
+  const [pigeons, setPigeons] = useState<{ id: number; from: string; to: string[] }[]>([]);
   const password = useRef("");
   const notifyRef = useRef(false);
   notifyRef.current = notify;
@@ -403,7 +404,11 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       b.chat
         .filter((c) => !seen.has(c.id))
         .slice(0, 2)
-        .forEach((c) => push(`💬 ${c.sender}: ${c.text}`, c.owner, "blip"));
+        .forEach((c) => {
+          push(`💬 ${c.sender}: ${c.text}`, c.owner, "blip");
+          setPigeons((p) => [...p, { id: c.id, from: c.sender, to: c.to }]);
+          setTimeout(() => setPigeons((p) => p.filter((x) => x.id !== c.id)), 4000);
+        });
       const king = champ(b.heroes);
       const crowned = b.heroes.find((h) => h.name === king);
       if (crowned && king !== champ(a.heroes)) push(`👑 ${crowned.name} took the crown!`, crowned.owner, "coin");
@@ -602,6 +607,14 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const served = (h: Hero) =>
     day(h.since) === day(h.lastActive) ? `${time(h.since)}–${time(h.lastActive)}` : `${day(h.since)}–${day(h.lastActive)}`;
   const servedFull = (h: Hero) => `${day(h.since)} ${time(h.since)} – ${day(h.lastActive)} ${time(h.lastActive)}`;
+
+  // Where an agent is drawn right now: its spot, its gravestone, or nowhere if it is hidden.
+  const whereIs = (name: string) => {
+    const h = visible.find((x) => x.name === name);
+    if (h) return spot(h);
+    const g = graves.findIndex((x) => x.name === name);
+    return g >= 0 ? graveAt(g) : null;
+  };
 
   targets.current = [
     ...visible.map((h) => ({ id: `hero:${h.name}`, at: spot(h), label: `Talk to ${h.name}` })),
@@ -880,6 +893,21 @@ export default function HQ({ initial }: { initial: HQState | null }) {
               </span>
             )}
           </div>
+          {pigeons.flatMap((m) => {
+            // Messages from outside the map (a human, a retired agent) fly from the town square.
+            const from = whereIs(m.from) ?? HUB;
+            return m.to.flatMap((name) => {
+              const to = whereIs(name);
+              if (!to) return [];
+              const fly = { "--x0": `${from.left}%`, "--y0": `${from.top - 6}%`, "--x1": `${to.left}%`, "--y1": `${to.top - 6}%` } as CSSProperties;
+              return [
+                <span key={`${m.id}:${name}`} className={to.left < from.left ? "pigeon left" : "pigeon"} style={fly} aria-hidden>
+                  <Px e="🕊️" />
+                </span>,
+              ];
+            });
+          })}
+
           {partying && (
             <div key={partying.at} className="fireworks" style={at(partying.where)} aria-hidden>
               {["#ffd75e", "#ff6ad5", "#5eead4"].map((c) => (
