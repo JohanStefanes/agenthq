@@ -200,6 +200,8 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 }
 .start button:hover, .start button:focus-visible { background: var(--owner); color: #000; outline: none; translate: 0 -0.48cqmin; }
 .start .watch { font-size: 1.6cqmin; padding: 0.96cqmin 1.92cqmin; --owner: var(--muted); }
+.start-name { display: flex; gap: 1.6cqmin; }
+.start-name input { font: inherit; font-size: 1.6cqmin; padding: 0.96cqmin 1.92cqmin; background: #000; color: #fff; border: 0.4cqmin solid var(--muted); }
 .start small { font-size: 2.56cqmin; color: var(--muted); }
 
 @keyframes step { 50% { translate: 0 -0.8cqmin; } }

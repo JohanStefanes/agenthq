@@ -17,7 +17,7 @@ const DESIGN = 1.6; // the ratio the layout was drawn at; horizontal offsets bel
 let RATIO = DESIGN; // set on every render from the measured map
 
 type Point = { left: number; top: number };
-type Me = "Johan" | "Dion" | "watch";
+type Me = string; // a teammate's name, or "watch"
 type RoomId = Hero["activity"];
 
 // Agents walk to the place that matches what they're doing (see lib/activity.ts); idle agents go to the campfire.
@@ -41,7 +41,8 @@ const boardRect = () => {
 };
 const LAKE = { left: 36, top: 83 };
 const SEA = 92; // everything right of this is water
-const SPAWN: Record<"Johan" | "Dion", Point> = { Johan: { left: 46, top: 60 }, Dion: { left: 54, top: 60 } };
+const SPAWN: Record<string, Point> = { Johan: { left: 46, top: 60 }, Dion: { left: 54, top: 60 } };
+const spawn = (who: string): Point => ({ ...(SPAWN[who] ?? { left: 50, top: 62 }) });
 const SPOTS = 6; // per place; the sign still counts everyone, the longest-idle extras are hidden
 // Offset a point; `left` is in design-width %, scaled to the map's real shape.
 const off = (p: Point, left: number, top: number) => ({ left: p.left + left * (DESIGN / RATIO), top: p.top + top });
@@ -244,7 +245,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   useEffect(() => {
     const who = load("hq.me") as Me | null;
     if (who) setMe(who);
-    pos.current = who === "Johan" || who === "Dion" ? { ...SPAWN[who] } : { ...HUB };
+    pos.current = who && who !== "watch" ? spawn(who) : { ...HUB };
     const m = load("hq.muted") === "1";
     setMute(m);
     setMuted(m);
@@ -334,7 +335,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   }, []);
 
   // Movement: keys or click-to-walk, moved straight on the DOM so the world doesn't re-render every frame.
-  const playing = me === "Johan" || me === "Dion";
+  const playing = !!me && me !== "watch";
   const myTeam = playing ? me : "?";
   useEffect(() => {
     if (!playing) return;
@@ -569,7 +570,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const choose = (who: Me) => {
     setMe(who);
     save("hq.me", who);
-    pos.current = who === "watch" ? { ...HUB } : { ...SPAWN[who] };
+    pos.current = who === "watch" ? { ...HUB } : spawn(who);
     sfx("win");
   };
   const toggleMute = () => {
@@ -738,6 +739,18 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                 DION
               </button>
             </div>
+            <form
+              className="start-name"
+              onSubmit={(e) => {
+                e.preventDefault();
+                // Same spelling as the "(Name)" tag in an agent's task, so your agents get your color.
+                const name = new FormData(e.currentTarget).get("name")?.toString().trim() ?? "";
+                if (name) choose(name[0].toUpperCase() + name.slice(1).toLowerCase());
+              }}
+            >
+              <input name="name" placeholder="or type your name" aria-label="Your name" maxLength={20} />
+              <button type="submit" className="watch">GO</button>
+            </form>
             <button type="button" className="watch" onClick={() => choose("watch")}>
               just watch 👀
             </button>
