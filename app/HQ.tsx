@@ -9,7 +9,7 @@ const POLL_MS = 15_000;
 const FIXED: Record<string, string> = { Johan: "var(--johan)", Dion: "var(--dion)", "?": "var(--other)" };
 // Teammates beyond Johan and Dion get a stable color from their name.
 const color = (o: Owner) => FIXED[o] ?? `hsl(${[...o].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) % 360} 80% 62%)`;
-const Z = 2; // the world is Z screens wide and tall; the camera shows one screen of it
+const Z = 1.6; // the world is Z screens wide and tall; the camera shows one screen of it
 const SPEED = 14; // % of the world width per second
 const ASPECT = 10 / 16; // world height / width, to measure distances in one unit
 const REACH = 4;
@@ -91,27 +91,78 @@ const TREES = (() => {
   return out;
 })();
 
+// Ground is painted pixel by pixel into a tiny canvas and scaled up without smoothing: that is the pixel-art look.
+const GW = 192;
+const GH = 120;
+const ROAD_DOTS = ROADS.flatMap(({ from, mid, to }) =>
+  Array.from({ length: 60 }, (_, i) => {
+    const t = i / 59;
+    const u = 1 - t;
+    return { left: u * u * from.left + 2 * u * t * mid.left + t * t * to.left, top: u * u * from.top + 2 * u * t * mid.top + t * t * to.top };
+  }),
+);
+const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+let groundPixels: ImageData | null = null;
+function paintGround() {
+  if (groundPixels) return groundPixels;
+  const img = new ImageData(GW, GH);
+  for (let y = 0; y < GH; y++)
+    for (let x = 0; x < GW; x++) {
+      const p = { left: ((x + 0.5) / GW) * 100, top: ((y + 0.5) / GH) * 100 };
+      const noise = ((x * 73856093) ^ (y * 19349663)) >>> 0;
+      const n = (noise % 7) - 3;
+      const shore = SEA + Math.sin(p.top / 6) * 1.5;
+      const lake = ((p.left - LAKE.left) / 7.5) ** 2 + ((p.top - LAKE.top) / 8) ** 2;
+      let rgb: number[];
+      if (p.left > shore || lake < 1) {
+        const edge = p.left > shore ? p.left - shore < 0.8 : lake > 0.8;
+        rgb = edge ? [143, 208, 255] : noise % 23 === 0 ? [120, 180, 240] : [47, 116, 184];
+      } else {
+        const road = Math.min(...ROAD_DOTS.map((d) => dist(p, d)));
+        const place = ROOM_IDS.find((id) => ((p.left - PLACES[id].at.left) / 6.9) ** 2 + ((p.top - PLACES[id].at.top) / 10) ** 2 < 1);
+        if (road < 0.9) rgb = [179 + n * 3, 144 + n * 3, 98 + n * 2];
+        else if (road < 1.4) rgb = [95, 74, 44];
+        else if (place) rgb = hex(PLACES[place].ground).map((v) => v + n * 3);
+        else rgb = noise % 41 === 0 ? [236, 220, 110] : noise % 11 === 0 ? [74, 146, 66] : n > 0 ? [59, 122, 55] : [64, 130, 59];
+      }
+      img.data.set([...rgb, 255], (y * GW + x) * 4);
+    }
+  return (groundPixels = img);
+}
 function Ground() {
-  const x = (p: Point) => p.left * 1.6; // viewBox is 160 x 100, the world's 16:10
-  const path = ({ from, mid, to }: ReturnType<typeof road>) => `M${x(from)} ${from.top} Q${x(mid)} ${mid.top} ${x(to)} ${to.top}`;
-  return (
-    <svg className="ground" viewBox="0 0 160 100" preserveAspectRatio="none" aria-hidden>
-      {ROOM_IDS.map((id) => (
-        <ellipse key={id} className="clearing" cx={x(PLACES[id].at)} cy={PLACES[id].at.top} rx="11" ry="10" fill={PLACES[id].ground} />
-      ))}
-      {ROADS.map((r, i) => (
-        <path key={`e${i}`} className="road-edge" d={path(r)} />
-      ))}
-      {ROADS.map((r, i) => (
-        <path key={i} className="road" d={path(r)} />
-      ))}
-      <path className="water" d={`M${SEA * 1.6} 0 C145 20 151 35 146 50 S150 80 145 100 H160 V0Z`} />
-      <ellipse className="water" cx={x(LAKE)} cy={LAKE.top} rx="12" ry="8" />
-    </svg>
-  );
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => canvas.current?.getContext("2d")?.putImageData(paintGround(), 0, 0), []);
+  return <canvas ref={canvas} className="ground" width={GW} height={GH} aria-hidden />;
 }
 
-// Two decimals: enough on screen, and server and browser print the same string.
+// Emoji redrawn tiny with hard edges, then shown big and unsmoothed, so every sprite matches the pixel ground.
+const sprites = new Map<string, string>();
+function pixelate(emoji: string) {
+  let url = sprites.get(emoji);
+  if (url) return url;
+  const c = document.createElement("canvas");
+  c.width = c.height = 20;
+  const g = c.getContext("2d");
+  if (!g) return null;
+  g.font = "16px serif";
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(emoji, 10, 11);
+  const d = g.getImageData(0, 0, 20, 20);
+  for (let i = 3; i < d.data.length; i += 4) d.data[i] = d.data[i] > 100 ? 255 : 0;
+  g.putImageData(d, 0, 0);
+  url = c.toDataURL();
+  sprites.set(emoji, url);
+  return url;
+}
+// Server and first paint show the plain emoji; the pixel version swaps in after mount.
+function Px({ e }: { e: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => setSrc(pixelate(e)), [e]);
+  // eslint-disable-next-line @next/next/no-img-element
+  return src ? <img src={src} alt={e} className="px" draggable={false} /> : <>{e}</>;
+}
+
 const at = (p: Point, extra?: CSSProperties) => ({ left: `${+p.left.toFixed(2)}%`, top: `${+p.top.toFixed(2)}%`, ...extra }) as CSSProperties;
 const tint = (o: Owner) => ({ "--owner": color(o) }) as CSSProperties;
 function ago(ts: string, now: number) {
@@ -511,16 +562,16 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       </header>
 
       <div className="stage" ref={stage} aria-label="World map" onPointerDown={clickMap}>
-        <div className="world" ref={world} style={{ translate: `${-cam.current.left}% ${-cam.current.top}%` }}>
+        <div className="world" ref={world} style={{ width: `${Z * 100}%`, height: `${Z * 100}%`, translate: `${-cam.current.left}% ${-cam.current.top}%` }}>
           <Ground />
           {TREES.map((t, i) => (
             <span key={i} className={/[🌲🌳]/u.test(t.icon) ? "tree" : "tree small"} style={at(t, { zIndex: depth(t) })}>
-              {t.icon}
+              <Px e={t.icon} />
             </span>
           ))}
           {WATER.map((w) => (
             <span key={w.icon} className="tree small float" style={at(w.at)}>
-              {w.icon}
+              <Px e={w.icon} />
             </span>
           ))}
           {ROOM_IDS.map((id) => {
@@ -528,7 +579,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             return (
               <div key={id} className={inRoom(id).length ? "place" : "place empty"}>
                 <span className="landmark" style={at(p.at, { zIndex: depth(p.at) })}>
-                  {p.landmark}
+                  <Px e={p.landmark} />
                 </span>
                 <span className={near?.id === `room:${id}` ? "sign glow" : "sign"} style={at(signAt(id))}>
                   {p.icon} {p.name} <i>{inRoom(id).length}</i>
@@ -537,7 +588,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                   const q = off(p.at, i ? 12 : -12, -2);
                   return (
                     <span key={icon} className="prop deco" style={at(q, { zIndex: depth(q) })}>
-                      {icon}
+                      <Px e={icon} />
                     </span>
                   );
                 })}
@@ -546,7 +597,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
           })}
           {Object.entries(PROPS).map(([id, p]) => (
             <span key={id} className={near?.id === id ? "prop glow" : "prop"} style={at(p.at, { zIndex: depth(p.at) })}>
-              {p.icon}
+              <Px e={p.icon} />
             </span>
           ))}
           <div
@@ -579,9 +630,11 @@ export default function HQ({ initial }: { initial: HQState | null }) {
               <span className="tag">
                 <i>Lv{h.level}</i> {h.name}
               </span>
-              <span className="badge">{PLACES[h.activity].icon}</span>
+              <span className="badge">
+                <Px e={PLACES[h.activity].icon} />
+              </span>
               <span className="sprite" style={{ animationDelay: `${-i * 0.7}s`, animationDuration: `${5 + (i % 4)}s` }}>
-                {h.avatar}
+                <Px e={h.avatar} />
               </span>
               {h.active ? (
                 <span className="bits" aria-hidden>
@@ -601,7 +654,9 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             <div ref={player} className="player" style={{ ...at(pos.current, { zIndex: depth(pos.current) + 5 }), ...tint(myTeam) }}>
               {near && !dialog && <span className="prompt">E</span>}
               <span className="tag">YOU · {myTeam.toUpperCase()}</span>
-              <span className="sprite">🧑‍💻</span>
+              <span className="sprite">
+                <Px e="🧑‍💻" />
+              </span>
             </div>
           )}
         </div>
@@ -618,7 +673,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
               <i key={h.name} className="mm-dot" style={{ ...at(spot(h)), ...tint(h.owner) }} />
             ))}
             {playing && <i ref={mmMe} className="mm-dot me" style={{ ...at(pos.current), ...tint(myTeam) }} />}
-            <i ref={mmView} className="mm-view" style={at(cam.current)} />
+            <i ref={mmView} className="mm-view" style={at(cam.current, { width: `${100 / Z}%`, height: `${100 / Z}%` })} />
           </div>
         )}
 
@@ -628,7 +683,9 @@ export default function HQ({ initial }: { initial: HQState | null }) {
 
         {dialog && (
           <div className="dialog" style={tint(dialog.owner)} onClick={() => interact.current()}>
-            <span className="portrait">{dialog.portrait}</span>
+            <span className="portrait">
+              <Px e={dialog.portrait} />
+            </span>
             <div className="dialog-body">
               <b>{dialog.name}</b>
               <p>{text.slice(0, typed)}</p>

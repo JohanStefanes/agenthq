@@ -52,20 +52,17 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
   background: var(--grass);
 }
 .world {
-  position: absolute; left: 0; top: 0; width: 200%; height: 200%; will-change: translate;
+  position: absolute; left: 0; top: 0; will-change: translate;
   background:
     radial-gradient(#ffffff10 0.15cqw, transparent 0.2cqw) 0 0 / 2.4cqw 2.4cqw,
     repeating-conic-gradient(var(--grass) 0 25%, var(--grass-2) 0 50%) 0 0 / 4cqw 4cqw;
 }
-.ground { position: absolute; inset: 0; width: 100%; height: 100%; }
-.clearing { stroke: #00000030; stroke-width: 0.5; }
-.road-edge { fill: none; stroke: #5f4a2c; stroke-width: 2; stroke-linecap: round; }
-.road { fill: none; stroke: #b39062; stroke-width: 1.4; stroke-linecap: round; }
-.water { fill: #2f74b8; stroke: #9fd8ff; stroke-width: 0.6; }
-.tree { position: absolute; translate: -50% -85%; font-size: 4.6cqw; line-height: 1; pointer-events: none; filter: drop-shadow(0.4cqw 0.4cqw 0 #0006); }
+.ground { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+.px { width: 1em; height: 1em; image-rendering: pixelated; vertical-align: middle; pointer-events: none; }
+.tree { position: absolute; translate: -50% -85%; font-size: 4cqw; line-height: 1; pointer-events: none; filter: drop-shadow(0.4cqw 0.4cqw 0 #0006); }
 .tree.small { font-size: 1.9cqw; translate: -50% -50%; filter: none; }
 .tree.float { animation: bob 3s ease-in-out infinite; z-index: 1; }
-.landmark { position: absolute; translate: -50% -60%; font-size: 9cqw; line-height: 1; pointer-events: none; filter: drop-shadow(0.5cqw 0.5cqw 0 #0007); }
+.landmark { position: absolute; translate: -50% -60%; font-size: 7.5cqw; line-height: 1; pointer-events: none; filter: drop-shadow(0.5cqw 0.5cqw 0 #0007); }
 .place.empty .landmark { filter: brightness(.75) saturate(.6) drop-shadow(0.5cqw 0.5cqw 0 #0007); }
 .world .sign { z-index: 2000; font-size: 1.1cqw; translate: -50% -50%; }
 .board .sign { translate: -50% -40%; }
@@ -102,7 +99,7 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
   background: #000c; border: 0.2cqw solid var(--owner); color: #fff;
 }
 .tag i { font-style: normal; color: var(--owner); }
-.sprite { font-size: 4.2cqw; line-height: 1; filter: drop-shadow(0.35cqw 0.35cqw 0 #0009); }
+.sprite { font-size: 3.8cqw; line-height: 1; filter: drop-shadow(0.35cqw 0.35cqw 0 #0009); }
 .working .sprite { animation: type-bob 0.5s steps(2) infinite; }
 .resting .sprite { animation: wander 6s steps(10) infinite alternate; }
 .resting { opacity: .9; }
@@ -249,5 +246,5 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .mm-icon { position: absolute; translate: -50% -50%; font-size: 1.2cqw; pointer-events: none; }
 .mm-dot { position: absolute; translate: -50% -50%; width: 0.8cqw; height: 0.8cqw; border-radius: 50%; background: var(--owner); border: 0.12cqw solid #000; pointer-events: none; }
 .mm-dot.me { width: 1.1cqw; height: 1.1cqw; background: #fff; box-shadow: 0 0 0.5cqw var(--owner); z-index: 1; }
-.mm-view { position: absolute; width: 50%; height: 50%; border: 0.18cqw solid #fff; pointer-events: none; }
+.mm-view { position: absolute; border: 0.18cqw solid #fff; pointer-events: none; }
 @keyframes bob { 50% { translate: -50% -65%; } }
