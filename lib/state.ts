@@ -27,7 +27,7 @@ export type Hero = {
   quests: number[];
 };
 export type Quest = { number: number; title: string; url: string; draft: boolean; updated: string; hero?: string };
-export type Chat = { id: number; sender: string; owner: Owner; avatar: string; text: string; ts: string };
+export type Chat = { id: number; sender: string; owner: Owner; avatar: string; text: string; body: string; to: string[]; ts: string };
 export type HQState = { at: string; heroes: Hero[]; quests: Quest[] | null; questError?: string; chat: Chat[] };
 
 export async function getState(): Promise<HQState> {
@@ -69,15 +69,15 @@ export async function getState(): Promise<HQState> {
     }),
     quests,
     questError: prs instanceof Error ? prs.message : undefined,
-    chat: messages
-      .filter((m, i) => messages.findIndex((x) => clean(x.subject) === clean(m.subject)) === i)
-      .slice(0, 8)
-      .map((m) => ({
+    // Every recent message, newest first, with its full body so the chat can be read in the dock.
+    chat: messages.map((m) => ({
         id: m.id,
         sender: m.sender,
         owner: ownerOf(m.sender),
         avatar: avatar(m.sender),
         text: clean(m.subject),
+        body: (m.body_md ?? m.excerpt ?? "").slice(0, 4000),
+        to: m.recipient_names ?? [],
         ts: m.created_ts,
       })),
   };

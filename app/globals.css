@@ -231,12 +231,25 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .hint { margin-top: auto; color: var(--muted); font-size: 17px; line-height: 1.1; }
 .hint.on { color: #ffd75e; }
 .chat, .quests { list-style: none; margin: 0; padding: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--panel-edge) transparent; }
-.chat li button, .quests a {
+.quests a {
   display: flex; gap: 8px; align-items: baseline; width: 100%; min-width: 0; padding: 2px 4px;
   background: none; border: 0; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer;
 }
-.chat li button:disabled { cursor: default; }
-.chat li button:not(:disabled):hover, .quests a:hover { background: #ffffff10; }
+.quests a:hover { background: #ffffff10; }
+/* Chat: every message, newest first; click a subject to read the whole message */
+.chat li { padding: 5px 4px; border-top: 2px dashed #ffffff14; }
+.chat li:first-child { border-top: 0; }
+.chat .line { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.chat .who { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+.chat .who:disabled { cursor: default; }
+.chat .who:not(:disabled):hover { text-decoration: underline; }
+.chat .to { color: var(--muted); }
+.chat .subject { display: block; width: 100%; padding: 0 0 0 4px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.chat .subject:hover { color: #ffd75e; }
+.chat .body { margin: 4px 0 2px 16px; padding: 6px 10px; white-space: pre-wrap; overflow-wrap: anywhere; color: #d9d5e8; background: #0005; border-left: 3px solid var(--owner); }
+.pane h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hud-btn.small { font-family: var(--font-body); font-size: 15px; padding: 0 6px; color: var(--muted); }
+.dock.big { height: 62vh; }
 .time { flex: none; color: var(--muted); }
 .who { flex: none; color: var(--owner); }
 .msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -249,7 +262,7 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .pane .px { width: 0.9em; height: 0.9em; }
 @media (max-width: 760px) {
   /* Phones: panels stack and the dock scrolls as one */
-  .dock { grid-template-columns: 1fr; height: 42vh; overflow-y: auto; }
+  .dock, .dock.big { grid-template-columns: 1fr; height: 42vh; overflow-y: auto; }
   .pane { border-left: 0; border-top: 3px solid var(--panel-edge); }
   .pane:first-child { border-top: 0; }
   .brand { flex-direction: row; flex-wrap: wrap; align-items: center; }

@@ -225,6 +225,8 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const [typed, setTyped] = useState(0);
   const [ratio, setRatio] = useState(DESIGN);
   const [measured, setMeasured] = useState(false);
+  const [openMsg, setOpenMsg] = useState<number | null>(null);
+  const [bigChat, setBigChat] = useState(false);
   const prev = useRef(initial);
   const stage = useRef<HTMLDivElement>(null);
   const player = useRef<HTMLDivElement>(null);
@@ -746,7 +748,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         </div>
       </div>
 
-      <footer className="dock">
+      <footer className={bigChat ? "dock big" : "dock"}>
         <section className="pane brand">
           <span className="logo">AGENT HQ</span>
           <span className={online ? "live" : "live off"}>
@@ -770,19 +772,29 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         </section>
 
         <section className="pane">
-          <h2>💬 CHAT</h2>
+          <h2>
+            💬 CHAT · {state.chat.length}
+            <button type="button" className="hud-btn small" onClick={() => setBigChat(!bigChat)} aria-expanded={bigChat}>
+              {bigChat ? "▼ smaller" : "▲ bigger"}
+            </button>
+          </h2>
           <ul className="chat">
             {state.chat.map((c) => {
               const hero = visible.find((h) => h.name === c.sender);
+              const open = openMsg === c.id;
               return (
-                <li key={c.id} style={tint(c.owner)}>
-                  <button type="button" disabled={!hero} onClick={() => hero && talkTo(`hero:${hero.name}`)} title={c.text}>
+                <li key={c.id} style={tint(c.owner)} className={open ? "open" : ""}>
+                  <div className="line">
                     <span className="time">{time(c.ts)}</span>
-                    <span className="who">
+                    <button type="button" className="who" disabled={!hero} onClick={() => hero && talkTo(`hero:${hero.name}`)}>
                       <Px e={c.avatar} /> {c.sender}
-                    </span>
-                    <span className="msg">{c.text}</span>
+                    </button>
+                    {c.to.length > 0 && <span className="to">→ {c.to.join(", ")}</span>}
+                  </div>
+                  <button type="button" className="subject" onClick={() => setOpenMsg(open ? null : c.id)} aria-expanded={open}>
+                    {open ? "▾" : "▸"} {c.text}
                   </button>
+                  {open && <p className="body">{c.body}</p>}
                 </li>
               );
             })}

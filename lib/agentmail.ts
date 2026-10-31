@@ -23,6 +23,7 @@ export type Message = {
   id: number;
   subject: string;
   excerpt: string;
+  body_md: string;
   created_ts: string;
   sender: string;
   recipient_names: string[];
