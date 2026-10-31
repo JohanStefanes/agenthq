@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { getAgents, getMessages } from "@/lib/agentmail";
 import { owner, type Owner } from "@/lib/owner";
+import { getOpenPRs, workingOn, type PR } from "@/lib/prs";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,8 @@ export default async function Page() {
     );
   }
   const [agents, messages] = data;
+  // GitHub being down or rate-limited should not take the whole board down.
+  const prs: PR[] | string = await getOpenPRs().catch((e: Error) => e.message);
   const isActive = (ts: string) => Date.now() - Date.parse(ts) < ACTIVE_MS;
   const active = agents.filter((a) => isActive(a.last_active_ts));
   const idle = agents.filter((a) => !isActive(a.last_active_ts));
@@ -78,6 +81,52 @@ export default async function Page() {
 
       {idle.length > 0 && (
         <p className="muted idle">Idle: {idle.map((a) => a.name).join(", ")}</p>
+      )}
+
+      <h2>Pull requests</h2>
+      {typeof prs === "string" ? (
+        <p className="muted">Can&apos;t load PRs ({prs}).</p>
+      ) : prs.length === 0 ? (
+        <p className="muted">No open PRs.</p>
+      ) : (
+        <div className="columns">
+          {(["Being worked on", "Waiting"] as const).map((group) => {
+            const list = prs
+              .map((pr) => ({ pr, by: workingOn(pr, messages) }))
+              .filter(({ by }) => (group === "Waiting") === !by);
+            return (
+              <div key={group}>
+                <h3>
+                  {group} <span className="muted">{list.length}</span>
+                </h3>
+                <ul className="feed">
+                  {list.length === 0 && <li className="muted">None</li>}
+                  {list.map(({ pr, by }) => (
+                    <li
+                      key={pr.number}
+                      className="pr"
+                      style={{ "--owner": color[by ? ownerOf(by.sender) : "?"] } as CSSProperties}
+                    >
+                      <a href={pr.url} target="_blank" rel="noreferrer" className="subject">
+                        <b>#{pr.number}</b> {pr.title}
+                        {pr.draft && <span className="muted"> (draft)</span>}
+                      </a>
+                      <span className="muted when">
+                        {by ? (
+                          <>
+                            <span className="who">{by.sender}</span> · {ago(by.created_ts)}
+                          </>
+                        ) : (
+                          `updated ${ago(pr.updated)}`
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
       )}
 
       <h2>Recent updates</h2>
