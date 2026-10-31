@@ -18,7 +18,6 @@ export type Agent = {
   task_description: string;
   last_active_ts: string;
 };
-export type Reservation = { agent: string; path_pattern: string; reason: string; expires_ts: string };
 export type Message = {
   id: number;
   subject: string;
@@ -39,15 +38,11 @@ async function rpc(method: string, params: object): Promise<string> {
   if (!res.ok) throw new Error(`Agent Mail ${method}: HTTP ${res.status}`);
   const body = await res.json();
   if (body.error) throw new Error(`Agent Mail ${method}: ${body.error.message}`);
-  return method === "tools/call" ? body.result.content[0].text : body.result.contents[0].text;
+  return body.result.content[0].text;
 }
 
 export async function getAgents(): Promise<Agent[]> {
   return JSON.parse(await rpc("tools/call", { name: "list_agents", arguments: { project_key: PROJECT, limit: 50 } }));
-}
-
-export async function getReservations(): Promise<Reservation[]> {
-  return JSON.parse(await rpc("resources/read", { uri: `resource://file_reservations/${SLUG}?active_only=true` }));
 }
 
 export async function getMessages(): Promise<Message[]> {
