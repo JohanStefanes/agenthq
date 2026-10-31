@@ -9,56 +9,111 @@ const POLL_MS = 15_000;
 const FIXED: Record<string, string> = { Johan: "var(--johan)", Dion: "var(--dion)", "?": "var(--other)" };
 // Teammates beyond Johan and Dion get a stable color from their name.
 const color = (o: Owner) => FIXED[o] ?? `hsl(${[...o].reduce((h, c) => h * 31 + c.charCodeAt(0), 7) % 360} 80% 62%)`;
-const SPEED = 24; // % of the map width per second
-const ASPECT = 10 / 16; // map height / width, to measure distances in one unit
-const REACH = 6;
+const Z = 2; // the world is Z screens wide and tall; the camera shows one screen of it
+const SPEED = 14; // % of the world width per second
+const ASPECT = 10 / 16; // world height / width, to measure distances in one unit
+const REACH = 4;
 
 type Point = { left: number; top: number };
 type Me = "Johan" | "Dion" | "watch";
 type RoomId = Hero["activity"];
 
-// Agents walk to the room that matches what they're doing (see lib/activity.ts); idle agents go to the idle room.
-const ROOMS: Record<RoomId, { name: string; icon: string; col: number; row: number; floor: string; props: string[]; blurb: string }> = {
-  building: { name: "BUILDING", icon: "🔨", col: 0, row: 0, floor: "#2b2945", props: ["🛠️", "🧱"], blurb: "building and improving features" },
-  fixing: { name: "FIXING BUGS", icon: "🔧", col: 1, row: 0, floor: "#3b2626", props: ["🧰", "🐛"], blurb: "fixing bugs and failing checks" },
-  reviewing: { name: "REVIEWING PRS", icon: "🔍", col: 2, row: 0, floor: "#1d3236", props: ["🔬", "🧪"], blurb: "checking PRs and running tests" },
-  shipping: { name: "MERGING", icon: "🚀", col: 3, row: 0, floor: "#26283d", props: ["🛰️", "📦"], blurb: "merging and shipping" },
-  planning: { name: "NEW TASK", icon: "🗺️", col: 0, row: 1, floor: "#35311d", props: ["🗺️", "☎️"], blurb: "planning and picking up new tasks" },
-  waiting: { name: "WAITING", icon: "⏳", col: 1, row: 1, floor: "#2c2c30", props: ["🪑", "📰"], blurb: "waiting for a review or an unblock" },
-  resting: { name: "IDLE", icon: "🛋️", col: 2, row: 1, floor: "#2d3b2f", props: [], blurb: "idle for 15+ minutes" },
-  retired: { name: "FINISHED", icon: "🏛️", col: 3, row: 1, floor: "#3a3324", props: ["🏆", "🖼️"], blurb: "done: their session ended over 2 hours ago" },
+// Agents walk to the place that matches what they're doing (see lib/activity.ts); idle agents go to the campfire.
+// Positions are % of the world; the town square is the hub every road starts from.
+const PLACES: Record<RoomId, { name: string; icon: string; landmark: string; at: Point; ground: string; props: string[]; blurb: string }> = {
+  planning: { name: "NEW TASK", icon: "🗺️", landmark: "⛲", at: { left: 50, top: 47 }, ground: "#8d877a", props: ["🗺️", "🪧"], blurb: "planning and picking up new tasks" },
+  building: { name: "BUILDING", icon: "🔨", landmark: "🏗️", at: { left: 20, top: 22 }, ground: "#7a6a4f", props: ["🪵", "🧱"], blurb: "building and improving features" },
+  fixing: { name: "FIXING BUGS", icon: "🔧", landmark: "🏚️", at: { left: 47, top: 14 }, ground: "#6e5a4c", props: ["🧰", "🐛"], blurb: "fixing bugs and failing checks" },
+  reviewing: { name: "REVIEWING PRS", icon: "🔍", landmark: "🗼", at: { left: 77, top: 19 }, ground: "#4f6b6b", props: ["🔬", "📚"], blurb: "checking PRs and running tests" },
+  shipping: { name: "MERGING", icon: "🚀", landmark: "🚀", at: { left: 83, top: 58 }, ground: "#a08f62", props: ["📦", "⚓"], blurb: "merging and shipping" },
+  waiting: { name: "WAITING", icon: "⏳", landmark: "🚏", at: { left: 27, top: 51 }, ground: "#6f7a5a", props: ["🪑", "📰"], blurb: "waiting for a review or an unblock" },
+  resting: { name: "IDLE", icon: "🔥", landmark: "🔥", at: { left: 15, top: 79 }, ground: "#5f7f4f", props: [], blurb: "idle for 15+ minutes" },
+  retired: { name: "FINISHED", icon: "🏛️", landmark: "🏛️", at: { left: 64, top: 82 }, ground: "#7d7466", props: ["🏆", "🕯️"], blurb: "done: their session ended over 2 hours ago" },
 };
-const ROOM_IDS = Object.keys(ROOMS) as RoomId[];
-
-// Stage positions are % of a 16:10 map; everything is centred on its point.
-// Top row has 4 rooms, bottom row 5 (the quest board is the 5th).
-const rect = (col: number, row: number) => {
-  const width = row ? 18.5 : 23.5;
-  return { left: 0.75 + col * (width + 1.25), top: row ? 51 : 2, width, height: row ? 47 : 46 };
-};
-const inRect = (r: ReturnType<typeof rect>, x: number, y: number) => ({ left: r.left + r.width * x, top: r.top + r.height * y });
-const SPOTS = 6; // per room; the sign still counts everyone, the longest-idle extras are hidden
-const slot = (room: RoomId, i: number, n: number) => {
-  const cols = n === 1 ? 1 : n <= 4 ? 2 : 3;
-  // Neighbouring columns are staggered so name tags don't overlap.
-  const y = 0.38 + (Math.floor(i / cols) % 2) * 0.34 + (i % 2) * 0.09;
-  return inRect(rect(ROOMS[room].col, ROOMS[room].row), ((i % cols) + 0.5) / cols, y);
-};
-const BREAK = rect(2, 1);
+const ROOM_IDS = Object.keys(PLACES) as RoomId[];
+const HUB = PLACES.planning.at;
+const BOARD_RECT = { left: 61, top: 33, width: 11, height: 22 };
+const BOARD = { left: BOARD_RECT.left + BOARD_RECT.width / 2, top: BOARD_RECT.top + BOARD_RECT.height / 2 };
+const LAKE = { left: 36, top: 83 };
+const SEA = 92; // everything right of this is water
+const SPAWN: Record<"Johan" | "Dion", Point> = { Johan: { left: 46, top: 60 }, Dion: { left: 54, top: 60 } };
+const SPOTS = 6; // per place; the sign still counts everyone, the longest-idle extras are hidden
+const off = (p: Point, left: number, top: number) => ({ left: p.left + left, top: p.top + top });
+const CAMP = PLACES.resting.at;
 const PROPS = {
-  coffee: { at: inRect(BREAK, 0.1, 0.22), icon: "☕", label: "Grab a coffee" },
-  couch: { at: inRect(BREAK, 0.1, 0.86), icon: "🛋️", label: "Take a nap" },
-  arcade: { at: inRect(BREAK, 0.9, 0.22), icon: "🕹️", label: "Play the leaderboard arcade" },
-  plant: { at: inRect(BREAK, 0.9, 0.86), icon: "🪴", label: "Water the plant" },
+  coffee: { at: off(CAMP, -11, -9), icon: "☕", label: "Grab a coffee" },
+  tent: { at: off(CAMP, -11, 10), icon: "⛺", label: "Nap in the tent" },
+  arcade: { at: off(CAMP, 11, -9), icon: "🕹️", label: "Play the leaderboard arcade" },
+  flowers: { at: off(CAMP, 11, 10), icon: "🌻", label: "Water the flowers" },
 } as const;
-const BOARD_RECT = rect(4, 1);
-const BOARD = inRect(BOARD_RECT, 0.5, 0.5);
-const SPAWN: Record<"Johan" | "Dion", Point> = { Johan: { left: 37, top: 49.5 }, Dion: { left: 62, top: 49.5 } };
+const WATER = [
+  { at: { left: 96, top: 30 }, icon: "⛵" },
+  { at: { left: 97, top: 72 }, icon: "🐋" },
+  { at: { left: 38, top: 81 }, icon: "🦆" },
+];
 
-const at = (p: Point, extra?: CSSProperties) => ({ left: `${p.left}%`, top: `${p.top}%`, ...extra }) as CSSProperties;
-const tint = (o: Owner) => ({ "--owner": color(o) }) as CSSProperties;
 const dist = (a: Point, b: Point) => Math.hypot(a.left - b.left, (a.top - b.top) * ASPECT);
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+// Higher on the map is further away, so it is drawn behind.
+const depth = (p: Point) => Math.round(p.top * 10);
+const camFor = (p: Point) => ({ left: clamp(p.left - 50 / Z, 0, 100 - 100 / Z), top: clamp(p.top - 50 / Z, 0, 100 - 100 / Z) });
 
+// Each road is a gentle curve from the town square to a place.
+const road = (to: Point) => {
+  const mid = { left: (HUB.left + to.left) / 2 + (to.top - HUB.top) * 0.1, top: (HUB.top + to.top) / 2 - (to.left - HUB.left) * 0.15 };
+  return { from: HUB, mid, to };
+};
+const ROADS = ROOM_IDS.filter((id) => id !== "planning").map((id) => road(PLACES[id].at));
+const onRoad = (p: Point) =>
+  ROADS.some(({ from, mid, to }) =>
+    Array.from({ length: 13 }, (_, i) => i / 12).some((t) => {
+      const u = 1 - t;
+      const q = { left: u * u * from.left + 2 * u * t * mid.left + t * t * to.left, top: u * u * from.top + 2 * u * t * mid.top + t * t * to.top };
+      return dist(p, q) < 3.5;
+    }),
+  );
+
+// Same forest on every visit: a seeded scatter that keeps clear of places, roads and water.
+const TREES = (() => {
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const kinds = ["🌲", "🌳", "🌲", "🌳", "🌲", "🌼", "🪨", "🌷", "🍄"];
+  const out: (Point & { icon: string })[] = [];
+  for (let i = 0; i < 400 && out.length < 120; i++) {
+    const p = { left: 1 + rnd() * 98, top: 3 + rnd() * 96 };
+    const icon = kinds[Math.floor(rnd() * kinds.length)];
+    const b = BOARD_RECT;
+    if (p.left > SEA - 1 || dist(p, LAKE) < 10 || onRoad(p)) continue;
+    if (ROOM_IDS.some((id) => dist(p, PLACES[id].at) < 13)) continue;
+    if (p.left > b.left - 3 && p.left < b.left + b.width + 3 && p.top > b.top - 4 && p.top < b.top + b.height + 6) continue;
+    out.push({ ...p, icon });
+  }
+  return out;
+})();
+
+function Ground() {
+  const x = (p: Point) => p.left * 1.6; // viewBox is 160 x 100, the world's 16:10
+  const path = ({ from, mid, to }: ReturnType<typeof road>) => `M${x(from)} ${from.top} Q${x(mid)} ${mid.top} ${x(to)} ${to.top}`;
+  return (
+    <svg className="ground" viewBox="0 0 160 100" preserveAspectRatio="none" aria-hidden>
+      {ROOM_IDS.map((id) => (
+        <ellipse key={id} className="clearing" cx={x(PLACES[id].at)} cy={PLACES[id].at.top} rx="11" ry="10" fill={PLACES[id].ground} />
+      ))}
+      {ROADS.map((r, i) => (
+        <path key={`e${i}`} className="road-edge" d={path(r)} />
+      ))}
+      {ROADS.map((r, i) => (
+        <path key={i} className="road" d={path(r)} />
+      ))}
+      <path className="water" d={`M${SEA * 1.6} 0 C145 20 151 35 146 50 S150 80 145 100 H160 V0Z`} />
+      <ellipse className="water" cx={x(LAKE)} cy={LAKE.top} rx="12" ry="8" />
+    </svg>
+  );
+}
+
+// Two decimals: enough on screen, and server and browser print the same string.
+const at = (p: Point, extra?: CSSProperties) => ({ left: `${+p.left.toFixed(2)}%`, top: `${+p.top.toFixed(2)}%`, ...extra }) as CSSProperties;
+const tint = (o: Owner) => ({ "--owner": color(o) }) as CSSProperties;
 function ago(ts: string, now: number) {
   const s = Math.max(0, Math.round((now - Date.parse(ts)) / 1000));
   if (s < 60) return "just now";
@@ -100,7 +155,11 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const prev = useRef(initial);
   const stage = useRef<HTMLDivElement>(null);
   const player = useRef<HTMLDivElement>(null);
+  const world = useRef<HTMLDivElement>(null);
+  const mmView = useRef<HTMLElement>(null);
+  const mmMe = useRef<HTMLElement>(null);
   const pos = useRef<Point>(SPAWN.Johan);
+  const cam = useRef<Point>(camFor(SPAWN.Johan));
   const walkTo = useRef<Point | null>(null);
   const targets = useRef<Target[]>([]);
   const nearRef = useRef<Target | null>(null);
@@ -112,7 +171,8 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   useEffect(() => {
     const who = load("hq.me") as Me | null;
     if (who) setMe(who);
-    if (who === "Johan" || who === "Dion") pos.current = { ...SPAWN[who] };
+    pos.current = who === "Johan" || who === "Dion" ? { ...SPAWN[who] } : { ...HUB };
+    cam.current = camFor(pos.current);
     const m = load("hq.muted") === "1";
     setMute(m);
     setMuted(m);
@@ -135,7 +195,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       b.heroes.forEach((h) => {
         const before = was.get(h.name);
         if (!before || before === h.activity) return;
-        const room = ROOMS[h.activity];
+        const room = PLACES[h.activity];
         if (h.activity === "retired") push(`🏛️ ${h.name} finished (session ended)`, h.owner, "win");
         else if (h.activity === "resting") push(`☕ ${h.name} went on a break`, h.owner, "blip");
         else if (before === "resting" || before === "retired") push(`⚡ ${h.name} clocked in → ${room.icon} ${room.name}`, h.owner, "chime");
@@ -179,11 +239,13 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     };
   }, []);
 
-  // Player movement: keys or click-to-walk, moved straight on the DOM so the map doesn't re-render every frame.
+  // Movement: keys or click-to-walk, moved straight on the DOM so the world doesn't re-render every frame.
+  // Watchers steer an invisible camera the same way.
   const playing = me === "Johan" || me === "Dion";
   const myTeam = playing ? me : "?";
   useEffect(() => {
-    if (!playing) return;
+    if (!me) return;
+    const speed = playing ? SPEED : SPEED * 1.6;
     const keys = new Set<string>();
     const MOVE = ["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d"];
     const down = (e: KeyboardEvent) => {
@@ -192,7 +254,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         keys.add(k);
         walkTo.current = null;
         e.preventDefault();
-      } else if (k === "e" || k === "enter" || k === " ") {
+      } else if (playing && (k === "e" || k === "enter" || k === " ")) {
         if ((e.target as HTMLElement).closest("a")) return;
         e.preventDefault();
         interact.current();
@@ -224,19 +286,27 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       if (moving) {
         const len = Math.hypot(dx, dy);
         pos.current = {
-          left: Math.min(98, Math.max(2, pos.current.left + (dx / len) * SPEED * dt)),
-          top: Math.min(96, Math.max(6, pos.current.top + ((dy / len) * SPEED * dt) / ASPECT)),
+          left: clamp(pos.current.left + (dx / len) * speed * dt, 2, playing ? 98 : 75),
+          top: clamp(pos.current.top + ((dy / len) * speed * dt) / ASPECT, playing ? 5 : 25, playing ? 97 : 75),
         };
       }
+      // The camera eases after you, so the world scrolls instead of jumping.
+      const goalCam = camFor(pos.current);
+      const ease = Math.min(1, dt * 6);
+      cam.current = { left: cam.current.left + (goalCam.left - cam.current.left) * ease, top: cam.current.top + (goalCam.top - cam.current.top) * ease };
+      if (world.current) world.current.style.translate = `${-cam.current.left}% ${-cam.current.top}%`;
+      if (mmView.current) Object.assign(mmView.current.style, { left: `${cam.current.left}%`, top: `${cam.current.top}%` });
+      if (mmMe.current) Object.assign(mmMe.current.style, { left: `${pos.current.left}%`, top: `${pos.current.top}%` });
       const el = player.current;
       if (el) {
         el.style.left = `${pos.current.left}%`;
         el.style.top = `${pos.current.top}%`;
+        el.style.zIndex = String(depth(pos.current) + 5);
         el.dataset.walk = moving ? "1" : "";
         if (dx) el.dataset.face = dx < 0 ? "l" : "r";
       }
       let best: Target | null = null;
-      for (const tg of targets.current) {
+      for (const tg of playing ? targets.current : []) {
         if (dist(pos.current, tg.at) < REACH && (!best || dist(pos.current, tg.at) < dist(pos.current, best.at))) best = tg;
       }
       if (best?.id !== nearRef.current?.id) {
@@ -251,7 +321,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
     };
-  }, [playing]);
+  }, [me, playing]);
 
   // Typewriter: reveal the current dialog line a few characters at a time.
   const text = dialog?.lines[line] ?? "";
@@ -290,16 +360,19 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       .sort((a, b) => b.lastActive.localeCompare(a.lastActive))
       .slice(0, SPOTS);
   const visible = ROOM_IDS.flatMap(shown);
+  // Agents stand in an arc around the landmark, below and beside it, so the sign above stays readable.
   const spot = (h: Hero) => {
     const mates = shown(h.activity);
-    return slot(h.activity, mates.indexOf(h), mates.length);
+    const n = mates.length;
+    const a = n === 1 ? Math.PI / 2 : -0.2 * Math.PI + (1.4 * Math.PI * mates.indexOf(h)) / (n - 1);
+        return off(PLACES[h.activity].at, Math.cos(a) * 9, Math.sin(a) * 13);
   };
-  const signAt = (room: RoomId) => inRect(rect(ROOMS[room].col, ROOMS[room].row), 0.5, 0.06);
+  const signAt = (room: RoomId) => off(PLACES[room].at, 0, -9);
   const waiting = state.quests?.filter((q) => !q.hero) ?? [];
 
   targets.current = [
     ...visible.map((h) => ({ id: `hero:${h.name}`, at: spot(h), label: `Talk to ${h.name}` })),
-    ...ROOM_IDS.map((id) => ({ id: `room:${id}`, at: signAt(id), label: `Look into the ${ROOMS[id].name}` })),
+    ...ROOM_IDS.map((id) => ({ id: `room:${id}`, at: signAt(id), label: `Read the ${PLACES[id].name} sign` })),
     { id: "board", at: BOARD, label: "Read the quest board" },
     ...Object.entries(PROPS).map(([id, p]) => ({ id, at: p.at, label: p.label })),
   ];
@@ -321,7 +394,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         owner: h.owner,
         lines: h.active
           ? [
-              `Hey${me === h.owner ? " boss" : ""}! ${h.tool} here, ${h.owner}'s agent. I'm in the ${ROOMS[h.activity].name}, ${ROOMS[h.activity].blurb}.`,
+              `Hey${me === h.owner ? " boss" : ""}! ${h.tool} here, ${h.owner}'s agent. I'm at ${PLACES[h.activity].name}, ${PLACES[h.activity].blurb}.`,
               `Right now: ${h.doing}`,
               quests.length
                 ? `I'm on quest ${quests.map((q) => `#${q.number}`).join(", ")}. Wish me luck!`
@@ -336,11 +409,11 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       const room = id.slice(5) as RoomId;
       const here = inRoom(room);
       say({
-        portrait: ROOMS[room].icon,
-        name: ROOMS[room].name,
+        portrait: PLACES[room].icon,
+        name: PLACES[room].name,
         owner: "?",
         lines: [
-          `The ${ROOMS[room].name.toLowerCase()}: agents come here when they're ${ROOMS[room].blurb}.`,
+          `${PLACES[room].icon} ${PLACES[room].name}: agents come here when they're ${PLACES[room].blurb}.`,
           here.length ? `Here now: ${here.map((h) => `${h.avatar} ${h.name}`).join(", ")}.` : "Nobody here right now.",
         ],
       });
@@ -373,10 +446,10 @@ export default function HQ({ initial }: { initial: HQState | null }) {
           `Team XP: Johan ${xp("Johan")} vs Dion ${xp("Dion")}. ${xp("Johan") === xp("Dion") ? "Dead even!" : `${xp("Johan") > xp("Dion") ? "Johan" : "Dion"} leads!`}`,
         ],
       });
-    } else if (id === "couch") {
-      say({ portrait: "🛋️", name: "Couch", owner: "?", lines: ["You sit down for a power nap… the agents keep working. Lucky you."] });
-    } else if (id === "plant") {
-      say({ portrait: "🪴", name: "Office plant", owner: "?", lines: ["You water the plant. It looks grateful. 🌱"] });
+    } else if (id === "tent") {
+      say({ portrait: "⛺", name: "Tent", owner: "?", lines: ["You crawl in for a power nap… the agents keep working. Lucky you."] });
+    } else if (id === "flowers") {
+      say({ portrait: "🌻", name: "Sunflowers", owner: "?", lines: ["You water the sunflowers. They turn to face you. 🌱"] });
     }
   };
   // E / Enter / Space: finish the line, go to the next one, or close; else talk to whatever is near.
@@ -393,7 +466,8 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const choose = (who: Me) => {
     setMe(who);
     save("hq.me", who);
-    if (who !== "watch") pos.current = { ...SPAWN[who] };
+    pos.current = who === "watch" ? { ...HUB } : { ...SPAWN[who] };
+    cam.current = camFor(pos.current);
     sfx("win");
   };
   const toggleMute = () => {
@@ -401,10 +475,15 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     setMuted(!muted);
     save("hq.muted", muted ? "0" : "1");
   };
-  const clickMap = (e: PointerEvent<HTMLDivElement>) => {
-    if (!playing || dialog || (e.target as HTMLElement).closest("a, button")) return;
-    const r = e.currentTarget.getBoundingClientRect();
+  // Click the world to walk there, or the minimap to travel; both measure against the box that was clicked.
+  const goTo = (e: PointerEvent<HTMLElement>, box: HTMLElement | null) => {
+    if (!me || dialog || !box) return;
+    const r = box.getBoundingClientRect();
     walkTo.current = { left: ((e.clientX - r.left) / r.width) * 100, top: ((e.clientY - r.top) / r.height) * 100 };
+  };
+  const clickMap = (e: PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest("a, button, .minimap")) return;
+    goTo(e, world.current);
   };
 
   return (
@@ -431,90 +510,121 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         </span>
       </header>
 
-      <div className="stage" ref={stage} aria-label="Office map" onPointerDown={clickMap}>
-        {ROOM_IDS.map((id) => {
-          const r = ROOMS[id];
-          const box = rect(r.col, r.row);
-          return (
-            <div
-              key={id}
-              className={`room${inRoom(id).length ? "" : " empty"}`}
-              style={{ left: `${box.left}%`, top: `${box.top}%`, width: `${box.width}%`, height: `${box.height}%`, "--floor": r.floor } as CSSProperties}
-            >
-              <span className={near?.id === `room:${id}` ? "sign glow" : "sign"}>
-                {r.icon} {r.name} <i>{inRoom(id).length}</i>
-              </span>
-              {r.props.map((icon, i) => (
-                <span key={icon} className="prop deco" style={at({ left: i ? 88 : 12, top: 85 })}>
-                  {icon}
+      <div className="stage" ref={stage} aria-label="World map" onPointerDown={clickMap}>
+        <div className="world" ref={world} style={{ translate: `${-cam.current.left}% ${-cam.current.top}%` }}>
+          <Ground />
+          {TREES.map((t, i) => (
+            <span key={i} className={/[🌲🌳]/u.test(t.icon) ? "tree" : "tree small"} style={at(t, { zIndex: depth(t) })}>
+              {t.icon}
+            </span>
+          ))}
+          {WATER.map((w) => (
+            <span key={w.icon} className="tree small float" style={at(w.at)}>
+              {w.icon}
+            </span>
+          ))}
+          {ROOM_IDS.map((id) => {
+            const p = PLACES[id];
+            return (
+              <div key={id} className={inRoom(id).length ? "place" : "place empty"}>
+                <span className="landmark" style={at(p.at, { zIndex: depth(p.at) })}>
+                  {p.landmark}
                 </span>
+                <span className={near?.id === `room:${id}` ? "sign glow" : "sign"} style={at(signAt(id))}>
+                  {p.icon} {p.name} <i>{inRoom(id).length}</i>
+                </span>
+                {p.props.map((icon, i) => {
+                  const q = off(p.at, i ? 12 : -12, -2);
+                  return (
+                    <span key={icon} className="prop deco" style={at(q, { zIndex: depth(q) })}>
+                      {icon}
+                    </span>
+                  );
+                })}
+              </div>
+            );
+          })}
+          {Object.entries(PROPS).map(([id, p]) => (
+            <span key={id} className={near?.id === id ? "prop glow" : "prop"} style={at(p.at, { zIndex: depth(p.at) })}>
+              {p.icon}
+            </span>
+          ))}
+          <div
+            className={near?.id === "board" ? "board glow" : "board"}
+            style={{ left: `${BOARD_RECT.left}%`, top: `${BOARD_RECT.top}%`, width: `${BOARD_RECT.width}%`, height: `${BOARD_RECT.height}%`, zIndex: depth({ left: 0, top: BOARD_RECT.top + BOARD_RECT.height }) }}
+          >
+            <span className="sign">📌 OPEN PRS</span>
+            <div className="pins">
+              {state.quests === null && <p className="board-empty">Board unreadable: {state.questError}</p>}
+              {state.quests && waiting.length === 0 && <p className="board-empty">All quests taken 🎉</p>}
+              {waiting.map((q, i) => (
+                <a key={q.number} className="pin" href={q.url} target="_blank" rel="noreferrer" style={{ rotate: `${(i % 3) - 1}deg` }}>
+                  <b>#{q.number}</b> {q.title}
+                  <small>needs a hero · {ago(q.updated, now)}</small>
+                </a>
               ))}
             </div>
-          );
-        })}
-        {Object.entries(PROPS).map(([id, p]) => (
-          <span key={id} className={near?.id === id ? "prop glow" : "prop"} style={at(p.at)}>
-            {p.icon}
-          </span>
-        ))}
-        <div
-          className={near?.id === "board" ? "board glow" : "board"}
-          style={{ left: `${BOARD_RECT.left}%`, top: `${BOARD_RECT.top}%`, width: `${BOARD_RECT.width}%`, height: `${BOARD_RECT.height}%` }}
-        >
-          <span className="sign">OPEN PRS</span>
-          <div className="pins">
-            {state.quests === null && <p className="board-empty">Board unreadable: {state.questError}</p>}
-            {state.quests && waiting.length === 0 && <p className="board-empty">All quests taken 🎉</p>}
-            {waiting.map((q, i) => (
-              <a key={q.number} className="pin" href={q.url} target="_blank" rel="noreferrer" style={{ rotate: `${(i % 3) - 1}deg` }}>
-                <b>#{q.number}</b> {q.title}
-                <small>needs a hero · {ago(q.updated, now)}</small>
-              </a>
-            ))}
           </div>
+
+          <div className={`sky ${night}`} aria-hidden />
+
+          {visible.map((h, i) => (
+            <button
+              key={h.name}
+              type="button"
+              className={`hero ${h.active ? "working" : h.activity}${near?.id === `hero:${h.name}` ? " glow" : ""}`}
+              style={{ ...at(spot(h), { zIndex: depth(spot(h)) }), ...tint(h.owner) }}
+              onClick={() => talkTo(`hero:${h.name}`)}
+            >
+              <span className="tag">
+                <i>Lv{h.level}</i> {h.name}
+              </span>
+              <span className="badge">{PLACES[h.activity].icon}</span>
+              <span className="sprite" style={{ animationDelay: `${-i * 0.7}s`, animationDuration: `${5 + (i % 4)}s` }}>
+                {h.avatar}
+              </span>
+              {h.active ? (
+                <span className="bits" aria-hidden>
+                  <i>1</i>
+                  <i>0</i>
+                  <i>{"{"}</i>
+                </span>
+              ) : h.activity === "resting" ? (
+                <span className="zz" aria-hidden>z</span>
+              ) : null}
+              {h.quests.length > 0 && <span className="scroll">📜#{h.quests.join(" #")}</span>}
+              <span className="speech">{h.doing}</span>
+            </button>
+          ))}
+
+          {playing && (
+            <div ref={player} className="player" style={{ ...at(pos.current, { zIndex: depth(pos.current) + 5 }), ...tint(myTeam) }}>
+              {near && !dialog && <span className="prompt">E</span>}
+              <span className="tag">YOU · {myTeam.toUpperCase()}</span>
+              <span className="sprite">🧑‍💻</span>
+            </div>
+          )}
         </div>
 
-        <div className={`sky ${night}`} aria-hidden />
-
-        {visible.map((h, i) => (
-          <button
-            key={h.name}
-            type="button"
-            className={`hero ${h.active ? "working" : h.activity}${near?.id === `hero:${h.name}` ? " glow" : ""}`}
-            style={{ ...at(spot(h)), ...tint(h.owner) }}
-            onClick={() => talkTo(`hero:${h.name}`)}
-          >
-            <span className="tag">
-              <i>Lv{h.level}</i> {h.name}
-            </span>
-            <span className="badge">{ROOMS[h.activity].icon}</span>
-            <span className="sprite" style={{ animationDelay: `${-i * 0.7}s`, animationDuration: `${5 + (i % 4)}s` }}>
-              {h.avatar}
-            </span>
-            {h.active ? (
-              <span className="bits" aria-hidden>
-                <i>1</i>
-                <i>0</i>
-                <i>{"{"}</i>
+        {mounted && me && (
+          <div className="minimap" onPointerDown={(e) => goTo(e, e.currentTarget)} title="Click to travel">
+            <Ground />
+            {ROOM_IDS.map((id) => (
+              <span key={id} className="mm-icon" style={at(PLACES[id].at)}>
+                {PLACES[id].icon}
               </span>
-            ) : h.activity === "resting" ? (
-              <span className="zz" aria-hidden>z</span>
-            ) : null}
-            {h.quests.length > 0 && <span className="scroll">📜#{h.quests.join(" #")}</span>}
-            <span className="speech">{h.doing}</span>
-          </button>
-        ))}
-
-        {playing && (
-          <div ref={player} className="player" style={{ ...at(pos.current), ...tint(myTeam) }}>
-            {near && !dialog && <span className="prompt">E</span>}
-            <span className="tag">YOU · {myTeam.toUpperCase()}</span>
-            <span className="sprite">🧑‍💻</span>
+            ))}
+            {visible.map((h) => (
+              <i key={h.name} className="mm-dot" style={{ ...at(spot(h)), ...tint(h.owner) }} />
+            ))}
+            {playing && <i ref={mmMe} className="mm-dot me" style={{ ...at(pos.current), ...tint(myTeam) }} />}
+            <i ref={mmView} className="mm-view" style={at(cam.current)} />
           </div>
         )}
 
         {playing && near && !dialog && <div className="hint">[E] {near.label}</div>}
         {playing && !near && !dialog && <div className="hint dim">WASD / arrows or click to walk · E to interact</div>}
+        {me === "watch" && !dialog && <div className="hint dim">WASD / arrows, click or use the map to look around · click an agent</div>}
 
         {dialog && (
           <div className="dialog" style={tint(dialog.owner)} onClick={() => interact.current()}>
@@ -551,7 +661,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             <button type="button" className="watch" onClick={() => choose("watch")}>
               just watch 👀
             </button>
-            <small>Walk with WASD / arrows or click · E to talk to agents, read quests, grab coffee</small>
+            <small>Explore with WASD / arrows or click · E to talk to agents, read quests, grab coffee</small>
           </div>
         )}
       </div>
