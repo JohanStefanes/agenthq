@@ -185,6 +185,32 @@ function Ground({ ratio }: { ratio: number }) {
   return <canvas ref={canvas} className="ground" width={Math.round(GH * ratio)} height={GH} aria-hidden />;
 }
 
+// Worn paths: a coarse grid over the map counting footsteps. Kept per browser, so your own trails build up over days.
+const WW = 192;
+const WH = 120;
+const wear = new Uint8Array(WW * WH);
+let worn = false; // steps since the last repaint
+const wearCell = (p: Point) => Math.floor((clamp(p.top, 0, 99.9) / 100) * WH) * WW + Math.floor((clamp(p.left, 0, 99.9) / 100) * WW);
+const tread = (cell: number, n = 1) => {
+  wear[cell] = Math.min(255, wear[cell] + n);
+  worn = true;
+};
+// An agent walks in a straight line between places, so its trail is that line.
+const wearLine = (a: Point, b: Point) => {
+  const n = Math.ceil(dist(a, b) * 2);
+  for (let i = 0; i <= n; i++) tread(wearCell({ left: a.left + ((b.left - a.left) * i) / n, top: a.top + ((b.top - a.top) * i) / n }), 2);
+};
+// The trails as dirt over the ground: faint after a few steps, a full path after about 30.
+function Wear({ tick }: { tick: number }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const img = new ImageData(WW, WH);
+    wear.forEach((v, i) => v && img.data.set([150, 118, 78, Math.min(1, v / 30) * 210], i * 4));
+    canvas.current?.getContext("2d")?.putImageData(img, 0, 0);
+  }, [tick]);
+  return <canvas ref={canvas} className="ground wear" width={WW} height={WH} aria-hidden />;
+}
+
 // Emoji redrawn tiny with hard edges, then shown big and unsmoothed, so every sprite matches the pixel ground.
 const sprites = new Map<string, string>();
 function pixelate(emoji: string) {
@@ -299,6 +325,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const [sendState, setSendState] = useState<{ busy: boolean; error?: string; ok?: boolean }>({ busy: false });
   const [party, setParty] = useState<{ at: number; text: string; where: Point } | null>(null);
   const [merged, setMerged] = useState<number | null>(null);
+  const [wearTick, setWearTick] = useState(0);
   const [pigeons, setPigeons] = useState<{ id: number; from: string; to: string[] }[]>([]);
   const password = useRef("");
   const notifyRef = useRef(false);
@@ -323,6 +350,11 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     setMute(m);
     setMuted(m);
     setCoffee(Number(load("hq.coffee") ?? 0));
+    try {
+      const saved = atob(load("hq.wear") ?? "");
+      if (saved.length === wear.length) wear.set(Array.from(saved, (c) => c.charCodeAt(0)));
+    } catch {}
+    setWearTick(1);
     setNotify(typeof Notification !== "undefined" && Notification.permission === "granted" && load("hq.notify") === "1");
     setMounted(true);
   }, []);
@@ -341,6 +373,17 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, [hasState]);
+
+  // Repaint and save the trails every few seconds, only when someone walked.
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (!worn) return;
+      worn = false;
+      setWearTick((t) => t + 1);
+      save("hq.wear", btoa(String.fromCharCode(...wear)));
+    }, 3000);
+    return () => clearInterval(id);
+  }, []);
 
   // Esc closes a dialog for watchers too (players get it in the movement handler).
   useEffect(() => {
@@ -378,6 +421,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         const before = was.get(h.name);
         if (!before || before === h.activity) return;
         const room = PLACES[h.activity];
+        wearLine(PLACES[before].at, room.at);
         if (h.activity === "retired") {
           push(`🪦 ${h.name} retired to the graveyard (session ended)`, h.owner, "win");
           setParty({ at: Date.now(), text: `RIP ${h.name} · THANKS FOR SERVING!`, where: PLACES.retired.at });
@@ -479,11 +523,13 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       const moving = (dx !== 0 || dy !== 0) && !dialogOpen.current;
       const speed = keys.has("shift") ? SPEED * 2 : SPEED; // hold Shift to sprint
       if (moving) {
+        const cell = wearCell(pos.current);
         const len = Math.hypot(dx, dy);
         pos.current = {
           left: clamp(pos.current.left + ((dx / len) * speed * dt) / RATIO, 2, 98),
           top: clamp(pos.current.top + (dy / len) * speed * dt, 6, 96),
         };
+        if (wearCell(pos.current) !== cell) tread(wearCell(pos.current));
       }
       const el = player.current;
       if (el) {
@@ -808,6 +854,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       <div className="stage" ref={stage} aria-label="World map" onPointerDown={clickMap}>
         <div className="world">
           <Ground ratio={ratio} />
+          <Wear tick={wearTick} />
           {measured &&
             trees.map((t, i) => (
               <span key={i} className={/[🌲🌳]/u.test(t.icon) ? "tree" : "tree small"} style={at(t, { zIndex: depth(t) })}>
