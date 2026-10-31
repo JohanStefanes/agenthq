@@ -26,3 +26,15 @@ export function champ(agents: Agent[]) {
   const [first, second] = [...agents].sort((a, b) => b.level - a.level);
   return first && first.level > 1 && first.level !== second?.level ? first.name : null;
 }
+
+// Decorations by date, scattered among the trees; snow falls in winter.
+export function season(date: Date) {
+  const m = date.getMonth() + 1;
+  const d = date.getDate();
+  if ((m === 10 && d >= 15) || (m === 11 && d <= 2)) return { decor: ["🎃", "🦇", "👻"], snow: false };
+  if (m === 12) return { decor: ["🎄", "⛄", "🎁"], snow: true };
+  if (m <= 2) return { decor: ["⛄"], snow: true };
+  if (m <= 5) return { decor: ["🌸", "🐣"], snow: false };
+  if (m <= 8) return { decor: ["🌻", "🦋"], snow: false };
+  return { decor: ["🍂", "🍄"], snow: false };
+}

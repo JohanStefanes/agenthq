@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { champ, hat, weather } from "./mood.ts";
+import { champ, hat, season, weather } from "./mood.ts";
 
 const agent = (name: string, activity: string, level = 1, asks: string | null = null) => ({
   name,
@@ -32,4 +32,13 @@ test("champ", () => {
   assert.equal(champ([agent("A", "building", 4), agent("B", "building", 4)]), null); // tie
   assert.equal(champ([agent("A", "building", 1)]), null); // nobody has spoken yet
   assert.equal(champ([]), null);
+});
+
+test("season", () => {
+  assert.equal(season(new Date(2026, 9, 31)).decor[0], "🎃");
+  assert.equal(season(new Date(2026, 9, 1)).decor[0], "🍂");
+  assert.equal(season(new Date(2026, 11, 24)).snow, true);
+  assert.equal(season(new Date(2027, 0, 5)).snow, true);
+  assert.equal(season(new Date(2026, 3, 1)).decor[0], "🌸");
+  assert.equal(season(new Date(2026, 6, 1)).snow, false);
 });

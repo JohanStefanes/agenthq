@@ -408,3 +408,20 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .floors { position: absolute; translate: -50% -100%; display: flex; flex-direction: column-reverse; font-size: 2.8cqmin; line-height: 1; pointer-events: auto; filter: drop-shadow(0.4cqmin 0.4cqmin 0 #0008); }
 .floors .px:last-child { animation: pop .5s steps(4); }
 .landmark { transition: scale 1s steps(5); }
+
+/* Lamps light up at dusk and night, above the dark tint; working agents carry a lantern */
+.lamp { position: absolute; translate: -50% -80%; font-size: 3.2cqmin; line-height: 1; pointer-events: none; filter: brightness(.6) drop-shadow(0.4cqmin 0.4cqmin 0 #0008); }
+.lamp.lit { filter: drop-shadow(0 0 1.2cqmin #ffb347) drop-shadow(0 0 3cqmin #ffb34788); }
+.lamp.lit::after {
+  content: ""; position: absolute; left: 50%; top: 60%; width: 22cqmin; height: 14cqmin; translate: -50% -40%;
+  background: radial-gradient(closest-side, #ffcf7a55, transparent); mix-blend-mode: screen; pointer-events: none;
+}
+.lantern { position: absolute; left: -2.6cqmin; top: 5.6cqmin; font-size: 2.2cqmin; line-height: 1; filter: drop-shadow(0 0 1.2cqmin #ffb347); animation: bounce 1s steps(2) infinite; }
+
+/* Winter: snow drifts over everything */
+.weather.snow::after {
+  content: ""; position: absolute; inset: 0;
+  background: radial-gradient(#fff 0.24cqmin, transparent 0.32cqmin) 0 0 / 5cqmin 5cqmin, radial-gradient(#fffc 0.2cqmin, transparent 0.28cqmin) 2.5cqmin 2.5cqmin / 7cqmin 7cqmin;
+  animation: snow 6s linear infinite;
+}
+@keyframes snow { to { background-position: 2cqmin 5cqmin, 4.5cqmin 9.5cqmin; } }

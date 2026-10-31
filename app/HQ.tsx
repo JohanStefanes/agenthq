@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent } from "react";
 import { activity } from "@/lib/activity";
-import { champ, hat, weather, type Weather } from "@/lib/mood";
+import { champ, hat, season, weather, type Weather } from "@/lib/mood";
 import type { Owner } from "@/lib/owner";
 import { setMuted, sfx, type Sound } from "@/lib/sfx";
 import type { HQState, Hero, Past } from "@/lib/state";
@@ -606,6 +606,8 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const hour = new Date(now).getHours();
   const night = hour >= 21 || hour < 7 ? "night" : hour >= 18 ? "dusk" : "day";
   const replaying = past !== null;
+  const lit = night !== "day";
+  const { decor, snow } = season(new Date(now));
   const heroes = replaying ? heroesAt(state.heroes, past, replayAt) : state.heroes;
   const firstTs = past?.length ? Date.parse(past[past.length - 1].ts) : now;
   const xp = (o: Owner) => heroes.filter((h) => h.owner === o).reduce((sum, h) => sum + h.level, 0);
@@ -862,11 +864,15 @@ export default function HQ({ initial }: { initial: HQState | null }) {
           <Ground ratio={ratio} />
           <Wear tick={wearTick} />
           {measured &&
-            trees.map((t, i) => (
-              <span key={i} className={/[🌲🌳]/u.test(t.icon) ? "tree" : "tree small"} style={at(t, { zIndex: depth(t) })}>
-                <Px e={t.icon} />
-              </span>
-            ))}
+            trees.map((t, i) => {
+              // Every 7th spot in the forest holds a seasonal decoration instead.
+              const icon = i % 7 === 3 ? decor[Math.floor(i / 7) % decor.length] : t.icon;
+              return (
+                <span key={i} className={/[🌲🌳]/u.test(icon) ? "tree" : "tree small"} style={at(t, { zIndex: depth(t) })}>
+                  <Px e={icon} />
+                </span>
+              );
+            })}
           {WATER.map((w) => (
             <span key={w.icon} className="tree small float" style={at(w.at)}>
               <Px e={w.icon} />
@@ -894,6 +900,9 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                 >
                   {p.icon} {p.name} <i>{inRoom(id).length}</i>
                 </button>
+                <span className={lit ? "lamp lit" : "lamp"} style={at(off(p.at, 9, -7), { zIndex: lit ? 1992 : depth(p.at) })}>
+                  <Px e="🏮" />
+                </span>
                 {p.props.map((icon, i) => {
                   const q = off(p.at, i ? 12 : -12, -2);
                   return (
@@ -935,7 +944,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
           </div>
 
           <div className={`sky ${night}`} aria-hidden />
-          <div className={`weather ${mood}`} aria-hidden>
+          <div className={`weather ${mood}${snow ? " snow" : ""}`} aria-hidden>
             {(mood === "clouds" || mood === "rain") &&
               [12, 45, 78].map((left, i) => (
                 <span key={left} className="cloud" style={{ left: `${left}%`, top: `${6 + (i % 2) * 6}%`, animationDelay: `${-i * 9}s` }}>
@@ -1029,6 +1038,11 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                 )}
                 <Px e={h.avatar} />
               </span>
+              {lit && h.active && (
+                <span className="lantern" aria-hidden>
+                  <Px e="🏮" />
+                </span>
+              )}
               {h.active ? (
                 <span className="bits" aria-hidden>
                   <i>1</i>
