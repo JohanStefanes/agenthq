@@ -596,6 +596,20 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     return () => clearInterval(id);
   }, [replayPlaying]);
 
+  // Replay merges too: a message saying something merged in the stretch just played sets off the fireworks.
+  const replayedTo = useRef(0);
+  useEffect(() => {
+    if (!past || !replayPlaying) {
+      replayedTo.current = replayAt;
+      return;
+    }
+    const hit = past.find((m) => Date.parse(m.ts) > replayedTo.current && Date.parse(m.ts) <= replayAt && /\bmerged\b/i.test(m.subject));
+    replayedTo.current = replayAt;
+    if (!hit) return;
+    sfx("fanfare");
+    setParty({ at: Date.now(), text: hit.subject.slice(0, 60).toUpperCase(), where: PLACES.shipping.at });
+  }, [past, replayAt, replayPlaying]);
+
   const trees = useMemo(() => {
     RATIO = ratio;
     return makeTrees();
