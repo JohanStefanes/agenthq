@@ -445,3 +445,7 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .windy .tree:not(.float) { animation-name: sway-hard; animation-duration: 1.6s; }
 @keyframes sway { from { rotate: -1.5deg; } to { rotate: 1.5deg; } }
 @keyframes sway-hard { from { rotate: -2deg; } to { rotate: 5deg; } }
+
+/* The sailboat drifts up and down the coast */
+.tree.float.sail { animation: bob 3s ease-in-out infinite, sail 40s ease-in-out infinite alternate; }
+@keyframes sail { from { transform: translateY(-14cqmin); } to { transform: translateY(26cqmin); } }

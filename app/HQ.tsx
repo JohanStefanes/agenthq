@@ -1003,7 +1003,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
               );
             })}
           {WATER.map((w) => (
-            <span key={w.icon} className="tree small float" style={at(w.at)}>
+            <span key={w.icon} className={w.icon === "⛵" ? "tree small float sail" : "tree small float"} style={at(w.at)}>
               <Px e={w.icon} />
             </span>
           ))}
@@ -1077,6 +1077,11 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             scene={{
               night,
               mood,
+              lake: { ...LAKE, rx: 12 / RATIO, ry: 8 },
+              sea: SEA,
+              fishing: visible.filter((h) => h.activity === "resting" && idleKind(h) === "fish").map(spot),
+              glow: [...trees.filter((_, i) => i % 6 === 0), LAKE, off(LAKE, -10, -4), off(LAKE, 10, 3)],
+              flowers: [PROPS.flowers.at, ...trees.filter((t) => /[🌻🌼🌷]/u.test(t.icon))],
               lights: [
                 ...ROOM_IDS.map((id) => ({ ...off(PLACES[id].at, 9, -9), r: 16 })),
                 ...visible.filter((h) => h.active).map((h) => ({ ...spot(h), r: 11 })),
