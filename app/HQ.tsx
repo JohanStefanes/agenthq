@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent } from "react";
 import { activity } from "@/lib/activity";
 import Fx from "./Fx";
-import { champ, hat, season, weather, type Weather } from "@/lib/mood";
+import { sheet, type Look, type Tool } from "./sprite";
+import { champ, feeling, hat, season, weather, type Weather } from "@/lib/mood";
 import type { Owner } from "@/lib/owner";
 import type { Player } from "@/lib/presence";
 import { setMuted, sfx, type Sound } from "@/lib/sfx";
@@ -424,6 +425,22 @@ function Px({ e }: { e: string }) {
   return src ? <img src={src} alt={e} className="px" draggable={false} /> : <>{e}</>;
 }
 
+// A pixel character from app/sprite.ts; frames are picked by CSS classes (walk, act, blink). Server shows the emoji.
+function Body({ look, fallback, mode }: { look: Look; fallback: string; mode: "walk" | "act" | "blink" | "still" }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const key = JSON.stringify(look);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => setSrc(sheet(look)), [key]);
+  return src ? <span className={`body ${mode}`} style={{ backgroundImage: `url(${src})` }} /> : <Px e={fallback} />;
+}
+// Team colors as plain values, since a canvas can't read CSS variables.
+const TRIM: Record<string, string> = { Johan: "#5b9cff", Dion: "#ff8a3d", "?": "#9a9a9a" };
+const trim = (o: Owner) => TRIM[o] ?? color(o);
+// What each place's agents do with their hands.
+const TOOLS: Record<RoomId, Tool> = { building: "hammer", fixing: "wrench", reviewing: "glass", shipping: "crate", planning: "map", waiting: "tap", resting: null, retired: null };
+// Where new agents step ashore.
+const PIER_END = { left: 97, top: 60 };
+
 // CSS position for a point; rounded so server and client render the same string.
 const at = (p: Point, extra?: CSSProperties) => ({ left: `${+p.left.toFixed(2)}%`, top: `${+p.top.toFixed(2)}%`, ...extra }) as CSSProperties;
 // Sets --owner, which tags, borders and chips use for the team color.
@@ -514,6 +531,12 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const [focus, setFocus] = useState<string | null>(null);
   const [others, setOthers] = useState<Player[]>([]);
   const [launch, setLaunch] = useState<number | null>(null);
+  // Agents on the move: when they set off and which way they face; arrivals by boat; agents leaving for the graveyard.
+  const [moves, setMoves] = useState<Record<string, { at: number; left: boolean }>>({});
+  const [arrivals, setArrivals] = useState<Record<string, number>>({});
+  const [leaving, setLeaving] = useState<Record<string, number>>({});
+  // Two agents meeting halfway to talk: who sent what to whom.
+  const [meets, setMeets] = useState<{ a: string; b: string; text: string; team: boolean; at: number }[]>([]);
   // A real merge: the rocket lifts off from MERGING, then the fireworks and the banner follow.
   const liftOff = (text: string) => {
     setLaunch(Date.now());
@@ -558,6 +581,18 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     setDebug({ night: q.get("night") ?? undefined, weather: q.get("weather") ?? undefined, aurora: q.has("aurora") });
     // ?merge plays a fake merge a moment after loading, to see the launch.
     if (q.has("merge")) setTimeout(() => liftOff("PR #0 TEST MERGED!"), 2500);
+    // ?demo plays a meeting, a boat arrival and a farewell with the agents on the map, to see them without waiting.
+    if (q.has("demo"))
+      setTimeout(() => {
+        const hs = prev.current?.heroes ?? [];
+        const [a, b] = hs.filter((h) => h.activity !== "retired");
+        const t = Date.now();
+        if (a && b) setMeets([{ a: a.name, b: b.name, text: "Can you review #12?", team: true, at: t }]);
+        const c = hs.filter((h) => h.activity !== "retired")[2];
+        if (c) setArrivals({ [c.name]: t });
+        const gone = hs.find((h) => h.activity === "retired");
+        if (gone) setLeaving({ [gone.name]: t });
+      }, 2500);
     setMounted(true);
   }, []);
 
@@ -635,6 +670,8 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         if (!before || before === h.activity) return;
         const room = PLACES[h.activity];
         wearLine(PLACES[before].at, room.at);
+        setMoves((m) => ({ ...m, [h.name]: { at: Date.now(), left: room.at.left < PLACES[before].at.left } }));
+        if (h.activity === "retired") setLeaving((l) => ({ ...l, [h.name]: Date.now() }));
         if (h.activity === "retired") {
           push(`🪦 ${h.name} retired to the graveyard (session ended)`, h.owner, "win");
           setParty({ at: Date.now(), text: `RIP ${h.name} · THANKS FOR SERVING!`, where: PLACES.retired.at });
@@ -663,7 +700,20 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         .forEach((c) => {
           push(`💬 ${c.sender}: ${c.text}`, c.owner, "blip");
           setPigeons((p) => [...p, { id: c.id, from: c.sender, to: c.to }]);
+          const from = b.heroes.find((h) => h.name === c.sender);
+          const to = b.heroes.find((h) => h.name === c.to[0]);
+          if (from?.active && to && to.activity !== "retired")
+            setMeets((m) => [...m.filter((x) => Date.now() - x.at < 20_000), { a: from.name, b: to.name, text: c.text, team: from.owner === to.owner, at: Date.now() }]);
           setTimeout(() => setPigeons((p) => p.filter((x) => x.id !== c.id)), 4000);
+        });
+      // New agents arrive by boat at the pier.
+      const known = new Set(a.heroes.map((h) => h.name));
+      b.heroes
+        .filter((h) => !known.has(h.name) && h.activity !== "retired")
+        .forEach((h) => {
+          setArrivals((r) => ({ ...r, [h.name]: Date.now() }));
+          setEmotes((all) => ({ ...all, [h.name]: { e: "👋", at: Date.now() } }));
+          push(`⛵ ${h.name} arrived by boat`, h.owner, "chime");
         });
       // Emotes: ❤️ for an approval, 💡 for picking up a new task, ✨ for earning a new hat.
       const before = new Map(a.heroes.map((h) => [h.name, h]));
@@ -891,7 +941,9 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     inRoom(room)
       .sort((a, b) => b.lastActive.localeCompare(a.lastActive))
       .slice(0, SPOTS);
-  const visible = ROOM_IDS.filter((id) => id !== "retired").flatMap(shown);
+  // Agents who just retired keep walking for a moment: to their gravestone, where a ghost then rises.
+  const leavers = heroes.filter((h) => h.activity === "retired" && leaving[h.name] && now - leaving[h.name] < 9000);
+  const visible = [...ROOM_IDS.filter((id) => id !== "retired").flatMap(shown), ...leavers];
   const graves = inRoom("retired")
     .sort((a, b) => b.lastActive.localeCompare(a.lastActive))
     .slice(0, GRAVES);
@@ -901,7 +953,26 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const idleKind = (h: Hero) => IDLE[shown("resting").indexOf(h) % 3];
   const IDLE_SAYS = { camp: "warming up at the campfire 🔥", fish: "fishing at the lake 🎣", play: "playing the arcade 🕹️" };
   // Agents stand in an arc around the landmark, below and beside it, so the sign above stays readable.
-  const spot = (h: Hero) => {
+  // Where an agent stands now: stepping off the boat, meeting someone halfway, or at its usual place.
+  const spot = (h: Hero): Point => {
+    if (arrivals[h.name] && now - arrivals[h.name] < 1200) return PIER_END;
+    const m = meetOf(h.name);
+    if (m) {
+      const [a, b] = [home(heroes.find((x) => x.name === m.a)!), home(heroes.find((x) => x.name === m.b)!)];
+      const mid = { left: (a.left + b.left) / 2, top: (a.top + b.top) / 2 };
+      const left = (h.name === m.a) === a.left < b.left; // stand on your own side
+      return off(mid, left ? -7 : 7, left ? -2 : 2);
+    }
+    return home(h);
+  };
+  // A meeting under way for this agent, if both are on the map: 2.5 s walking there, then talking until 10 s.
+  const meetOf = (name: string) =>
+    meets.find((m) => (m.a === name || m.b === name) && now - m.at < 10_000 && [m.a, m.b].every((n) => heroes.some((h) => h.name === n && h.activity !== "retired")));
+  const home = (h: Hero): Point => {
+    if (h.activity === "retired") {
+      const g = graves.indexOf(h);
+      return g >= 0 ? graveAt(g) : PLACES.retired.at;
+    }
     const mates = shown(h.activity);
     if (h.activity === "resting") {
       const side = Math.floor(mates.indexOf(h) / 3) ? 1 : -1;
@@ -916,6 +987,31 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     return { left: clamp(p.left, margin, 100 - margin), top: clamp(p.top, 8, 94) };
   };
   const signAt = (room: RoomId) => off(PLACES[room].at, 0, -9);
+  // Is the agent walking right now, and which way does it face?
+  const walking = (h: Hero) => {
+    const m = meetOf(h.name);
+    if (m) return now - m.at < 2500;
+    if (meets.some((x) => (x.a === h.name || x.b === h.name) && now - x.at >= 10_000 && now - x.at < 18_000)) return true; // heading back
+    if (arrivals[h.name] && now - arrivals[h.name] < 9200) return true;
+    return !!moves[h.name] && now - moves[h.name].at < 8000;
+  };
+  const facesLeft = (h: Hero) => {
+    const m = meetOf(h.name);
+    if (m) return (h.name === m.a) !== spot(heroes.find((x) => x.name === m.a)!).left < spot(heroes.find((x) => x.name === m.b)!).left;
+    if (arrivals[h.name] && now - arrivals[h.name] < 9200) return true; // walking inland from the pier
+    return !!moves[h.name]?.left && now - moves[h.name].at < 9500;
+  };
+  const look = (h: Hero): Look => ({
+    name: h.name,
+    trim: trim(h.owner),
+    outfit: h.tool === "Codex" ? "robe" : "hoodie",
+    face: feeling(h, now),
+    tool: TOOLS[h.activity],
+    backpack: h.level >= 4 || h.quests.length > 0,
+    cape: h.level >= 8,
+  });
+  const ghosts = heroes.filter((h) => h.activity === "retired" && leaving[h.name] && now - leaving[h.name] > 7500 && now - leaving[h.name] < 14_000);
+  const boatIn = Object.values(arrivals).some((at) => now - at < 4000);
   keyed.current = visible.slice(0, 9).map((h) => h.name);
   // The camera: zoom 2x and center on the followed agent, without showing past the map's edges.
   const followed = visible.find((h) => h.name === focus);
@@ -1325,10 +1421,32 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             <button
               key={h.name}
               type="button"
-              className={`hero ${h.active ? "working" : h.activity}${h.activity === "resting" ? ` ${idleKind(h)}` : ""}${h.stale ? " stale" : ""}${near?.id === `hero:${h.name}` ? " glow" : ""}`}
+              className={[
+                "hero",
+                h.active ? "working" : h.activity,
+                h.activity === "resting" && !walking(h) && idleKind(h),
+                h.stale && "stale",
+                near?.id === `hero:${h.name}` && "glow",
+                h.name === crown && "crowned",
+                facesLeft(h) && "face-left",
+                meetOf(h.name) && "meeting talking",
+                arrivals[h.name] && now - arrivals[h.name] < 1200 && "arriving",
+                moves[h.name] && now - moves[h.name].at > 8000 && now - moves[h.name].at < 9500 && "stretch",
+              ]
+                .filter(Boolean)
+                .join(" ")}
               style={{ ...at(spot(h), { zIndex: PEOPLE + depth(spot(h)) }), ...tint(h.owner) }}
               onClick={() => talkTo(`hero:${h.name}`)}
             >
+              {(() => {
+                // Teammates high-five at the end of their chat.
+                const m = meetOf(h.name);
+                return m?.team && now - m.at > 7000 ? (
+                  <span className="emote" aria-hidden>
+                    <Px e="✋" />
+                  </span>
+                ) : null;
+              })()}
               {emotes[h.name] && now - emotes[h.name].at < 5000 && (
                 <span key={emotes[h.name].at} className={emotes[h.name].e === "✨" ? "emote burst" : "emote"} aria-hidden>
                   <Px e={emotes[h.name].e} />
@@ -1339,9 +1457,12 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                   !
                 </span>
               )}
-              <span className="tag">
+              <span className={`tag ${h.level >= 10 ? "gold" : h.level >= 5 ? "silver" : "wood"}`}>
                 {i < 9 && <i className="key">{i + 1}</i>}
                 <Own o={h.owner} /> {h.name}
+                <b className="lv" title={`Level ${h.level}`}>
+                  {h.level}
+                </b>
                 {h.stale && " 🕸️"}
                 {h.files.length > 0 && !h.stale && ` 🔒${h.files.length}`}
               </span>
@@ -1354,7 +1475,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                     <Px e={hatOf(h)!} />
                   </span>
                 )}
-                <Px e={h.avatar} />
+                <Body look={look(h)} fallback={h.avatar} mode={walking(h) ? "walk" : h.active ? "act" : h.activity === "resting" ? "blink" : "still"} />
               </span>
               {lit && h.active && (
                 <span className="lantern" aria-hidden>
@@ -1380,9 +1501,25 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                 </>
               ) : null}
               {h.quests.length > 0 && <span className="scroll">📜#{h.quests.join(" #")}</span>}
-              <span className="speech">{h.doing}</span>
+              <span className="speech">
+                {(() => {
+                  const m = meetOf(h.name);
+                  return m ? (m.a === h.name ? m.text : "👍 on it!") : h.doing;
+                })()}
+              </span>
             </button>
           ))}
+
+          {ghosts.map((h) => (
+            <span key={h.name} className="ghost" style={at(home(h))} aria-hidden>
+              <Px e="👻" />
+            </span>
+          ))}
+          {boatIn && (
+            <span className="tree small float" style={at(off(PIER_END, 1.5, 1))} aria-hidden>
+              <Px e="⛵" />
+            </span>
+          )}
 
           {others.map((o) => (
             <div
@@ -1394,7 +1531,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             >
               <span className="tag">{o.name.toUpperCase()}</span>
               <span className="sprite">
-                <Px e="🧑‍💻" />
+                <Body look={{ name: o.name, trim: trim(o.name), outfit: "casual", face: "happy", tool: null, backpack: false, cape: false }} fallback="🧑‍💻" mode="still" />
               </span>
             </div>
           ))}
@@ -1404,7 +1541,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
               {near && !dialog && <span className="prompt">E</span>}
               <span className="tag">YOU · {myTeam.toUpperCase()}</span>
               <span className="sprite">
-                <Px e="🧑‍💻" />
+                <Body look={{ name: myTeam, trim: trim(myTeam), outfit: "casual", face: "happy", tool: null, backpack: false, cape: false }} fallback="🧑‍💻" mode="still" />
               </span>
             </div>
           )}

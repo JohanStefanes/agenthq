@@ -38,3 +38,11 @@ export function season(date: Date) {
   if (m <= 8) return { decor: ["🌻", "🦋"], snow: false };
   return { decor: ["🍂", "🍄"], snow: false };
 }
+
+// An agent's face: worried while stuck or asking, happy after something landed, sleepy after an hour's break.
+export function feeling(a: { asks: string | null; stale?: boolean; activity: string; doing: string; lastActive: string }, now: number) {
+  if (a.asks || a.stale || /\b(fail(s|ed|ing)?|blocked|errors?|conflict(s|ing)?|broken)\b/i.test(a.doing)) return "sad";
+  if (/\b(merged|shipped|done|passe[sd]|fixed|approved|green)\b/i.test(a.doing)) return "happy";
+  if (a.activity === "resting" && now - Date.parse(a.lastActive) > 3_600_000) return "sleepy";
+  return "ok";
+}

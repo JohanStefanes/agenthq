@@ -479,3 +479,34 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
   content: ""; position: absolute; left: 50%; bottom: -4%; width: 70%; height: 22%; translate: -50% 0; z-index: -1;
   background: radial-gradient(closest-side, #0005 55%, #0002 56% 80%, transparent 81%);
 }
+
+/* Pixel characters (app/sprite.ts): a sheet of six 16x16 frames; walk uses 0-3, work actions 4-5 */
+.body { display: block; width: 1em; height: 1em; background-size: 6em 1em; background-repeat: no-repeat; image-rendering: pixelated; }
+.body.walk { animation: walk-frames .5s steps(4) infinite; }
+.body.act { background-position-x: -4em; animation: act-frames .7s steps(2) infinite; }
+.body.blink { background-position-x: -4em; animation: blink-frames 4s infinite; }
+.player[data-walk="1"] .body { animation: walk-frames .5s steps(4) infinite; }
+.player[data-walk="2"] .body { animation: walk-frames .25s steps(4) infinite; }
+.player[data-walk] .sprite, .player[data-walk="1"] .sprite, .player[data-walk="2"] .sprite { animation: none; }
+@keyframes walk-frames { from { background-position-x: 0; } to { background-position-x: -4em; } }
+@keyframes act-frames { from { background-position-x: -4em; } to { background-position-x: -6em; } }
+@keyframes blink-frames { 0%, 94% { background-position-x: -4em; } 95%, 100% { background-position-x: -5em; } }
+.hero.face-left .sprite .body { scale: -1 1; }
+.hero.stretch .sprite { animation: stretch .5s steps(3) 2; }
+@keyframes stretch { 50% { scale: 0.9 1.15; } }
+.hero.crowned .body { filter: drop-shadow(0.3cqmin 0 0 #ffd75e) drop-shadow(-0.3cqmin 0 0 #ffd75e) drop-shadow(0 0.3cqmin 0 #ffd75e) drop-shadow(0 -0.3cqmin 0 #ffd75e); }
+
+/* Meeting halfway to talk: a quick walk over, both bubbles showing */
+.hero.meeting { transition: left 2.5s steps(15), top 2.5s steps(15); }
+.hero.talking .speech { display: -webkit-box; -webkit-line-clamp: 2; }
+.hero.arriving { transition: none; }
+
+/* A ghost rises from a fresh grave */
+.ghost { position: absolute; translate: -50% -100%; z-index: 2000; font-size: 4cqmin; line-height: 1; pointer-events: none; animation: ghost-up 6.5s steps(30) forwards; }
+@keyframes ghost-up { 0% { opacity: 0; } 15% { opacity: .9; } 100% { translate: -50% -500%; opacity: 0; } }
+
+/* Name tags: a level badge, and a frame of wood, silver or gold as the agent levels up */
+.tag .lv { margin-left: 0.4em; padding: 0 0.3em; background: #000; color: #ffd75e; border: 0.16cqmin solid #ffd75e88; font-weight: 400; }
+.hero .tag.wood { border-color: #8a5a2c; }
+.hero .tag.silver { border-color: #c8ccd6; box-shadow: inset 0 0 0 0.16cqmin #ffffff55; }
+.hero .tag.gold { border-color: #ffd75e; box-shadow: 0 0 1cqmin #ffd75e99, inset 0 0 0 0.16cqmin #fff3; }
