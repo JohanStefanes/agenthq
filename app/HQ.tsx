@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEven
 import { activity } from "@/lib/activity";
 import { champ, hat, season, weather, type Weather } from "@/lib/mood";
 import type { Owner } from "@/lib/owner";
+import type { Player } from "@/lib/presence";
 import { setMuted, sfx, type Sound } from "@/lib/sfx";
 import type { HQState, Hero, Past } from "@/lib/state";
 
@@ -375,6 +376,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const [merged, setMerged] = useState<number | null>(null);
   const [wearTick, setWearTick] = useState(0);
   const [focus, setFocus] = useState<string | null>(null);
+  const [others, setOthers] = useState<Player[]>([]);
   const keyed = useRef<string[]>([]); // agents on number keys 1-9, in drawing order
   const [pigeons, setPigeons] = useState<{ id: number; from: string; to: string[] }[]>([]);
   const password = useRef("");
@@ -617,6 +619,32 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       window.removeEventListener("keyup", up);
     };
   }, [playing]);
+
+  // Presence: every second (while the tab is visible) players send where they are; everyone gets the other players back.
+  useEffect(() => {
+    if (!me) return;
+    const id = setInterval(async () => {
+      if (document.hidden) return;
+      const el = player.current;
+      try {
+        const res = await fetch(
+          "/api/presence",
+          playing
+            ? {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name: me, ...pos.current, face: el?.dataset.face ?? "r", walk: el?.dataset.walk ?? "" }),
+                cache: "no-store",
+              }
+            : { cache: "no-store" },
+        );
+        if (!res.ok) return;
+        const { players }: { players: Player[] } = await res.json();
+        setOthers(players.filter((p) => p.name !== me));
+      } catch {}
+    }, 1000);
+    return () => clearInterval(id);
+  }, [me, playing]);
 
   // Typewriter: reveal the current dialog line a few characters at a time.
   const text = dialog?.lines[line] ?? "";
@@ -1158,6 +1186,21 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             </button>
           ))}
 
+          {others.map((o) => (
+            <div
+              key={o.name}
+              className="player other"
+              data-walk={o.walk}
+              data-face={o.face}
+              style={{ ...at(o, { zIndex: PEOPLE + depth(o) + 4 }), ...tint(o.name) }}
+            >
+              <span className="tag">{o.name.toUpperCase()}</span>
+              <span className="sprite">
+                <Px e="🧑‍💻" />
+              </span>
+            </div>
+          ))}
+
           {playing && (
             <div ref={player} className="player" style={{ ...at(pos.current, { zIndex: PEOPLE + depth(pos.current) + 5 }), ...tint(myTeam) }}>
               {near && !dialog && <span className="prompt">E</span>}
@@ -1310,6 +1353,11 @@ export default function HQ({ initial }: { initial: HQState | null }) {
           </span>
           <span className="summary">
             ⚡ {working} working · 💤 {resting} idle ·{" "}
+            {others.length > 0 && (
+              <span title={others.map((o) => o.name).join(", ")}>
+                👥 {others.map((o) => o.name).join(", ")} online ·{" "}
+              </span>
+            )}
             <span title={`Weather: ${MOOD[mood].label}`}>{MOOD[mood].icon}</span>
           </span>
           {asking.length > 0 && (

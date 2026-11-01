@@ -436,3 +436,7 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .world { transform-origin: 0 0; transition: transform .8s steps(12); }
 .tag .key { font-style: normal; color: #000; background: #ffd75e; padding: 0 0.3em; margin-right: 0.3em; }
 .following { position: absolute; left: 12px; top: 12px; z-index: 40; font-size: 15px; color: var(--owner); border-color: var(--owner); }
+
+/* Other players: positions arrive once a second, so they glide between updates */
+.player.other { transition: left 1s linear, top 1s linear; }
+.player.other .sprite { filter: drop-shadow(0.56cqmin 0.56cqmin 0 #0009); }
