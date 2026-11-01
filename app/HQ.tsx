@@ -378,6 +378,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const [wearTick, setWearTick] = useState(0);
   const [focus, setFocus] = useState<string | null>(null);
   const [others, setOthers] = useState<Player[]>([]);
+  const [emotes, setEmotes] = useState<Record<string, { e: string; at: number }>>({});
   // ?night=night|dusk|day and ?weather=rain|sun|clouds|rainbow force the sky, for checking effects any time of day.
   const [debug, setDebug] = useState<{ night?: string; weather?: string }>({});
   const keyed = useRef<string[]>([]); // agents on number keys 1-9, in drawing order
@@ -521,6 +522,18 @@ export default function HQ({ initial }: { initial: HQState | null }) {
           setPigeons((p) => [...p, { id: c.id, from: c.sender, to: c.to }]);
           setTimeout(() => setPigeons((p) => p.filter((x) => x.id !== c.id)), 4000);
         });
+      // Emotes: ❤️ for an approval, 💡 for picking up a new task, ✨ for earning a new hat.
+      const before = new Map(a.heroes.map((h) => [h.name, h]));
+      b.heroes.forEach((h) => {
+        const old = before.get(h.name);
+        if (!old) return;
+        const e =
+          hat(h.level) !== hat(old.level) ? "✨"
+          : h.doing !== old.doing && /\bapprov/i.test(h.doing) ? "❤️"
+          : h.activity === "planning" && old.activity !== "planning" ? "💡"
+          : null;
+        if (e) setEmotes((all) => ({ ...all, [h.name]: { e, at: Date.now() } }));
+      });
       const king = champ(b.heroes);
       const crowned = b.heroes.find((h) => h.name === king);
       if (crowned && king !== champ(a.heroes)) push(`👑 ${crowned.name} took the crown!`, crowned.owner, "coin");
@@ -1164,6 +1177,11 @@ export default function HQ({ initial }: { initial: HQState | null }) {
               style={{ ...at(spot(h), { zIndex: PEOPLE + depth(spot(h)) }), ...tint(h.owner) }}
               onClick={() => talkTo(`hero:${h.name}`)}
             >
+              {emotes[h.name] && now - emotes[h.name].at < 5000 && (
+                <span key={emotes[h.name].at} className={emotes[h.name].e === "✨" ? "emote burst" : "emote"} aria-hidden>
+                  <Px e={emotes[h.name].e} />
+                </span>
+              )}
               {h.asks && (
                 <span className="ask" title={`Needs you: ${h.asks}`}>
                   !
@@ -1199,7 +1217,9 @@ export default function HQ({ initial }: { initial: HQState | null }) {
                 </span>
               ) : h.activity === "resting" ? (
                 <>
-                  <span className="zz" aria-hidden>z</span>
+                  <span className="zz" aria-hidden>
+                    <Px e="💤" />
+                  </span>
                   {idleKind(h) !== "camp" && (
                     <span className="act" aria-hidden>
                       <Px e={idleKind(h) === "fish" ? "🎣" : "🕹️"} />

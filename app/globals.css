@@ -449,3 +449,10 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 /* The sailboat drifts up and down the coast */
 .tree.float.sail { animation: bob 3s ease-in-out infinite, sail 40s ease-in-out infinite alternate; }
 @keyframes sail { from { transform: translateY(-14cqmin); } to { transform: translateY(26cqmin); } }
+
+/* Emotes pop up over an agent's head for a few seconds; a new hat comes with a glow burst */
+.emote { position: absolute; bottom: calc(100% + 3.6cqmin); left: 50%; translate: -50% 0; z-index: 10; font-size: 3.2cqmin; line-height: 1; animation: pop .4s steps(4), float-up 5s steps(20) forwards; }
+.emote.burst { filter: drop-shadow(0 0 1.6cqmin #ffd75e); }
+.emote.burst::before { content: ""; position: absolute; inset: -3cqmin; border-radius: 50%; background: radial-gradient(closest-side, #ffd75eaa, transparent); animation: burst .8s steps(6) forwards; }
+@keyframes float-up { 70% { opacity: 1; } to { translate: -50% -2.4cqmin; opacity: 0; } }
+@keyframes burst { from { scale: .2; } to { scale: 1.6; opacity: 0; } }
