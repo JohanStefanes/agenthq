@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import type { Weather } from "@/lib/mood";
 
 // Ambient effects drawn on low-res canvases (same pixel grid as the ground) by one shared animation loop.
@@ -18,6 +18,8 @@ export type Scene = {
   fishing: Point[]; // idle agents with a rod
   glow: Point[]; // forest and lake spots where fireflies live
   flowers: Point[]; // where butterflies flutter
+  smoke: Point[]; // chimneys and the campfire
+  sparks: Point | null; // the bug-fixing workshop, while someone works there
 };
 
 const GH = 240; // rows, as the ground
@@ -36,7 +38,12 @@ const WING = ["#ffb347", "#ff8ad8", "#ffffff", "#9fd8ff"];
 const DARK = { night: "rgba(5, 8, 40, 0.66)", dusk: "rgba(80, 30, 90, 0.24)" };
 const STEPS: [number, number][] = [[0, 1], [0.45, 1], [0.45, 0.6], [0.72, 0.6], [0.72, 0.25], [1, 0]];
 
-export default function Fx({ ratio, scene }: { ratio: number; scene: Scene }) {
+// A short-lived pixel: smoke, dust, spark or footprint.
+type Bit = { x: number; y: number; vx: number; vy: number; age: number; life: number; kind: "smoke" | "dust" | "spark" | "print" };
+const CAP = { smoke: 60, dust: 40, spark: 40, print: 80 };
+
+// `player` is your own figure: its position and walk state are read straight from the DOM, as the movement loop writes them.
+export default function Fx({ ratio, scene, player }: { ratio: number; scene: Scene; player: RefObject<HTMLDivElement | null> }) {
   const air = useRef<HTMLCanvasElement>(null);
   const ground = useRef<HTMLCanvasElement>(null);
   const live = useRef(scene);
@@ -65,6 +72,18 @@ export default function Fx({ ratio, scene }: { ratio: number; scene: Scene }) {
       const p = { left: (x / W) * 100, top: (y / GH) * 100 };
       return p.left > sea + 2.5 || ((p.left - lake.left) / lake.rx) ** 2 + ((p.top - lake.top) / lake.ry) ** 2 < 0.8;
     };
+    const bits: Bit[] = [];
+    const count = { smoke: 0, dust: 0, spark: 0, print: 0 };
+    const emit = (b: Omit<Bit, "age">) => {
+      if (count[b.kind] >= CAP[b.kind]) return;
+      count[b.kind]++;
+      bits.push({ ...b, age: 0 });
+    };
+    let nextSmoke = 0;
+    let nextSpark = 0;
+    let nextDust = 0;
+    let lastPrint = { x: -99, y: -99 };
+    let foot = 1;
     const clouds = Array.from({ length: 4 }, (_, i) => ({ x: rnd(0, W), y: rnd(10, GH - 10), r: rnd(28, 46), v: rnd(3, 6) * (i % 2 ? 1 : 0.7) }));
 
     const frame = (t: number) => {
@@ -116,6 +135,32 @@ export default function Fx({ ratio, scene }: { ratio: number; scene: Scene }) {
           ripples.push({ x, y, age: 0 });
           nextRipple = t + rnd(700, 1600);
         }
+        // New smoke, sparks, dust and footprints.
+        if (t > nextSmoke) {
+          for (const p of s.smoke) {
+            const [x, y] = xy(p);
+            emit({ kind: "smoke", x: x + rnd(-1, 1), y, vx: rnd(1, 4), vy: rnd(-9, -6), life: rnd(2, 3) });
+          }
+          nextSmoke = t + 350;
+        }
+        if (s.sparks && t > nextSpark) {
+          const [x, y] = xy(s.sparks);
+          for (let i = 0; i < 3; i++) emit({ kind: "spark", x, y, vx: rnd(-22, 22), vy: rnd(-34, -16), life: rnd(0.4, 0.8) });
+          nextSpark = t + rnd(120, 400);
+        }
+        const el = player.current;
+        if (el) {
+          const [x, y] = xy({ left: parseFloat(el.style.left), top: parseFloat(el.style.top) + 3.5 });
+          if (el.dataset.walk === "2" && t > nextDust) {
+            emit({ kind: "dust", x: x + rnd(-2, 2), y, vx: rnd(-6, 6), vy: rnd(-5, -2), life: rnd(0.3, 0.6) });
+            nextDust = t + 50;
+          }
+          if (s.mood === "rain" && el.dataset.walk && Math.hypot(x - lastPrint.x, y - lastPrint.y) > 3) {
+            foot = -foot;
+            emit({ kind: "print", x: x + foot, y, vx: 0, vy: 0, life: 6 });
+            lastPrint = { x, y };
+          }
+        }
         for (let i = ripples.length - 1; i >= 0; i--) {
           const r = ripples[i];
           r.age += dt;
@@ -149,6 +194,38 @@ export default function Fx({ ratio, scene }: { ratio: number; scene: Scene }) {
       }
 
       if (!still) {
+        // Move and draw every short-lived pixel: on the ground (dust, footprints) or in the air (smoke, sparks).
+        const dim = s.night === "night" ? 0.5 : 1;
+        for (let i = bits.length - 1; i >= 0; i--) {
+          const b = bits[i];
+          b.age += dt;
+          if (b.age > b.life) {
+            count[b.kind]--;
+            bits.splice(i, 1);
+            continue;
+          }
+          const left = 1 - b.age / b.life;
+          if (b.kind === "spark") b.vy += 70 * dt; // sparks fall back down
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          const x = Math.round(b.x);
+          const y = Math.round(b.y);
+          if (b.kind === "smoke") {
+            const r = 1 + Math.floor((b.age / b.life) * 3);
+            a.fillStyle = `rgba(205, 205, 215, ${0.4 * left * dim})`;
+            a.fillRect(x - Math.floor(r / 2), y, r, r);
+          } else if (b.kind === "spark") {
+            a.fillStyle = left > 0.5 ? "#fff3a0" : "#ff9a3c";
+            a.fillRect(x, y, 1, 1);
+          } else if (b.kind === "dust") {
+            gr.fillStyle = `rgba(210, 190, 150, ${0.6 * left})`;
+            gr.fillRect(x, y, 2, 1);
+          } else {
+            gr.fillStyle = `rgba(55, 40, 25, ${0.5 * left})`;
+            gr.fillRect(x, y, 1, 1);
+          }
+        }
+
         // Fireflies at dusk and night, blinking near the forest and the lake.
         if (s.night !== "day" && s.glow.length)
           for (const f of flies) {

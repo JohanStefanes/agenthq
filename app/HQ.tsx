@@ -1074,6 +1074,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
 
           <Fx
             ratio={ratio}
+            player={player}
             scene={{
               night,
               mood,
@@ -1082,6 +1083,8 @@ export default function HQ({ initial }: { initial: HQState | null }) {
               fishing: visible.filter((h) => h.activity === "resting" && idleKind(h) === "fish").map(spot),
               glow: [...trees.filter((_, i) => i % 6 === 0), LAKE, off(LAKE, -10, -4), off(LAKE, 10, 3)],
               flowers: [PROPS.flowers.at, ...trees.filter((t) => /[🌻🌼🌷]/u.test(t.icon))],
+              smoke: [off(CAMP, 0, -6), off(PLACES.fixing.at, 2.5, -9)],
+              sparks: inRoom("fixing").some((h) => h.active) ? off(PLACES.fixing.at, -4, 2) : null,
               lights: [
                 ...ROOM_IDS.map((id) => ({ ...off(PLACES[id].at, 9, -9), r: 16 })),
                 ...visible.filter((h) => h.active).map((h) => ({ ...spot(h), r: 11 })),
