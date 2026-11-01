@@ -137,6 +137,41 @@ const ROAD_DOTS = ROADS.flatMap(({ from, mid, to }) =>
 );
 // "#rrggbb" to [r, g, b].
 const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+// Smooth value noise in 0..1, the same on every visit: patches of ground that blend instead of flickering per pixel.
+const hash = (x: number, y: number) => {
+  const h = Math.imul(x, 374761393) + Math.imul(y, 668265263);
+  return (Math.imul(h ^ (h >>> 13), 1274126177) >>> 0) / 4294967296;
+};
+function smooth(x: number, y: number) {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const s = (t: number) => t * t * (3 - 2 * t);
+  const fx = s(x - xi);
+  const fy = s(y - yi);
+  const a = hash(xi, yi);
+  const b = hash(xi + 1, yi);
+  const c = hash(xi, yi + 1);
+  const d = hash(xi + 1, yi + 1);
+  return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+}
+// Grass from shaded and lush to dry and sunlit; water from shallow to deep; wildflower specks.
+const GRASS = [[58, 116, 52], [63, 124, 55], [69, 132, 58], [77, 140, 61], [88, 147, 64], [102, 152, 68]];
+const WATER_DEPTH = [[92, 170, 226], [62, 138, 204], [47, 116, 184], [38, 98, 164]];
+const FLOWER = [[236, 220, 110], [200, 160, 230], [220, 130, 170]];
+// A dirt path pixel: patchy earth, two wheel ruts, pebbles, and banks shaded as if lit from above.
+function dirt(road: number, roadDist: Float32Array, x: number, y: number, GW: number, broad: number, noise: number, n: number) {
+  const tone = Math.round((broad - 0.5) * 22) + n * 2;
+  if (noise % 43 === 0) return [146, 138, 126]; // pebble
+  if (noise % 101 === 0) return [204, 194, 176]; // pale stone
+  if (road > 1.3) {
+    // The path sits a little lower than the grass: its upper bank is in shadow, its lower bank catches the light.
+    const above = roadDist[(y - 1) * GW + x] ?? 99;
+    const below = roadDist[(y + 1) * GW + x] ?? 99;
+    return below < above ? [124, 96, 62].map((v) => v + tone) : [204, 172, 122].map((v) => v + tone);
+  }
+  if ((road > 0.55 && road < 0.85) || (road > 1.0 && road < 1.15 && noise % 2)) return [150, 116, 76].map((v) => v + tone); // ruts
+  return [182, 146, 100].map((v) => v + tone);
+}
 // Painted grounds by width, so a resize back to an earlier shape is instant.
 const painted = new Map<number, ImageData>();
 function paintGround() {
@@ -146,7 +181,7 @@ function paintGround() {
   const img = new ImageData(GW, GH);
   // Distance to the nearest road, stamped around each road dot: far cheaper than measuring every pixel to every dot.
   const roadDist = new Float32Array(GW * GH).fill(99);
-  const r = Math.ceil((2.4 * GH) / 100);
+  const r = Math.ceil((2.8 * GH) / 100);
   for (const d of ROAD_DOTS) {
     const cx = Math.floor((d.left / 100) * GW);
     const cy = Math.floor((d.top / 100) * GH);
@@ -161,19 +196,36 @@ function paintGround() {
       const p = { left: ((x + 0.5) / GW) * 100, top: ((y + 0.5) / GH) * 100 };
       const noise = ((x * 73856093) ^ (y * 19349663)) >>> 0;
       const n = (noise % 7) - 3;
-      const shore = SEA + Math.sin(p.top / 6) * 1.5;
-      const lake = ((p.left - LAKE.left) / (12 / RATIO)) ** 2 + ((p.top - LAKE.top) / 8) ** 2;
+      // Two layers of smooth noise: broad patches of lusher and drier ground, and finer clumps inside them.
+      const broad = smooth(x / 14, y / 14);
+      const fine = smooth(x / 4 + 50, y / 4 + 50);
+      const grain = (fine - 0.5) * 0.35; // breaks tone edges up organically, without a checker pattern
+      const shore = SEA + Math.sin(p.top / 6) * 1.5 + (fine - 0.5) * 0.8;
+      const lake = ((p.left - LAKE.left) / (12 / RATIO)) ** 2 + ((p.top - LAKE.top) / 8) ** 2 + (fine - 0.5) * 0.12;
+      const sea = p.left - shore; // > 0 is water, and how far out
       let rgb: number[];
-      if (p.left > shore || lake < 1) {
-        const edge = p.left > shore ? p.left - shore < 0.8 : lake > 0.8;
-        rgb = edge ? [143, 208, 255] : noise % 23 === 0 ? [120, 180, 240] : [47, 116, 184];
+      if (sea > 0 || lake < 1) {
+        // Water gets darker with depth: foam at the edge, then shallows, then deep blue.
+        const depth = sea > 0 ? sea / 6 : 1 - lake;
+        const band = Math.floor(depth * 4 + grain);
+        rgb = band <= 0 ? [168, 222, 255] : WATER_DEPTH[Math.min(WATER_DEPTH.length - 1, band - 1)];
+        if (noise % 29 === 0) rgb = rgb.map((v) => v + 22);
+      } else if (sea > -1.8 || lake < 1.28) {
+        // Sand on the beach and around the lake, wet and darker right at the water.
+        const wet = sea > -0.6 || lake < 1.08;
+        rgb = (wet ? [184, 164, 112] : [218, 199, 140]).map((v) => v + n * 3);
       } else {
-        const road = roadDist[y * GW + x];
-        const place = ROOM_IDS.find((id) => ((p.left - PLACES[id].at.left) / (11 / RATIO)) ** 2 + ((p.top - PLACES[id].at.top) / 10) ** 2 < 1);
-        if (road < 1.5) rgb = [179 + n * 3, 144 + n * 3, 98 + n * 2];
-        else if (road < 2.3) rgb = [95, 74, 44];
-        else if (place) rgb = hex(PLACES[place].ground).map((v) => v + n * 3);
-        else rgb = noise % 41 === 0 ? [236, 220, 110] : noise % 11 === 0 ? [74, 146, 66] : n > 0 ? [59, 122, 55] : [64, 130, 59];
+        const road = roadDist[y * GW + x] + (fine - 0.5) * 0.7; // ragged path edges
+        const place = ROOM_IDS.find(
+          (id) => ((p.left - PLACES[id].at.left) / (11 / RATIO)) ** 2 + ((p.top - PLACES[id].at.top) / 10) ** 2 < 1 + (broad - 0.5) * 0.4,
+        );
+        if (road < 1.75) rgb = dirt(road, roadDist, x, y, GW, broad, noise, n);
+        else if (road < 2.35) rgb = noise % 3 ? [96, 116, 60].map((v) => v + n * 2) : GRASS[1]; // trampled verge, grass creeping back
+        else if (place) rgb = hex(PLACES[place].ground).map((v) => v + n * 3 + Math.round((fine - 0.5) * 16));
+        else {
+          const tone = Math.max(0, Math.min(GRASS.length - 1, Math.floor((0.8 * broad + 0.2 * fine) * GRASS.length + grain)));
+          rgb = noise % 89 === 0 ? FLOWER[noise % FLOWER.length] : noise % 19 === 0 ? GRASS[Math.max(0, tone - 1)] : GRASS[tone]; // blades and wildflowers
+        }
       }
       img.data.set([...rgb, 255], (y * GW + x) * 4);
     }

@@ -469,3 +469,13 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 }
 .stage.shake .world { animation: shake .6s steps(8) .2s; }
 @keyframes shake { 25% { translate: 3px -2px; } 50% { translate: -3px 2px; } 75% { translate: 2px 3px; } }
+
+/* A soft, stepped shadow on the ground under every tree, landmark and agent */
+.tree:not(.small)::after, .landmark::after {
+  content: ""; position: absolute; left: 50%; bottom: 4%; width: 80%; height: 24%; translate: -50% 50%; z-index: -1;
+  background: radial-gradient(closest-side, #0005 55%, #0002 56% 80%, transparent 81%);
+}
+.hero .sprite::after, .player .sprite::after {
+  content: ""; position: absolute; left: 50%; bottom: -4%; width: 70%; height: 22%; translate: -50% 0; z-index: -1;
+  background: radial-gradient(closest-side, #0005 55%, #0002 56% 80%, transparent 81%);
+}
