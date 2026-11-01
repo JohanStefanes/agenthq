@@ -985,7 +985,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   return (
     <main className="game">
       <div className="stage" ref={stage} aria-label="World map" onPointerDown={clickMap}>
-        <div className="world" style={camera}>
+        <div className={mood === "rain" ? "world windy" : "world"} style={camera}>
           <Ground ratio={ratio} />
           <Wear tick={wearTick} />
           {mood === "rain" && (
@@ -997,7 +997,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
               // Every 7th spot in the forest holds a seasonal decoration instead.
               const icon = i % 7 === 3 ? decor[Math.floor(i / 7) % decor.length] : t.icon;
               return (
-                <span key={i} className={/[🌲🌳]/u.test(icon) ? "tree" : "tree small"} style={at(t, { zIndex: depth(t) })}>
+                <span key={i} className={/[🌲🌳]/u.test(icon) ? "tree" : "tree small"} style={at(t, { zIndex: depth(t), animationDelay: `${-(i % 9) * 0.45}s` })}>
                   <Px e={icon} />
                 </span>
               );
@@ -1076,6 +1076,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             ratio={ratio}
             scene={{
               night,
+              mood,
               lights: [
                 ...ROOM_IDS.map((id) => ({ ...off(PLACES[id].at, 9, -9), r: 16 })),
                 ...visible.filter((h) => h.active).map((h) => ({ ...spot(h), r: 11 })),

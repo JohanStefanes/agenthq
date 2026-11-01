@@ -435,3 +435,13 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 /* Other players: positions arrive once a second, so they glide between updates */
 .player.other { transition: left 1s linear, top 1s linear; }
 .player.other .sprite { filter: drop-shadow(0.56cqmin 0.56cqmin 0 #0009); }
+
+/* Under people and signs: cloud shadows, water life, dust and footprints */
+.fx.ground-fx { z-index: 998; }
+
+/* Wind: trees and tufts sway out of step, harder in the rain */
+.tree:not(.float) { transform-origin: 50% 90%; animation: sway 4s ease-in-out infinite alternate; }
+.tree.small:not(.float) { animation-duration: 2.6s; }
+.windy .tree:not(.float) { animation-name: sway-hard; animation-duration: 1.6s; }
+@keyframes sway { from { rotate: -1.5deg; } to { rotate: 1.5deg; } }
+@keyframes sway-hard { from { rotate: -2deg; } to { rotate: 5deg; } }
