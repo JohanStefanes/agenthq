@@ -20,6 +20,9 @@ export type Scene = {
   flowers: Point[]; // where butterflies flutter
   smoke: Point[]; // chimneys and the campfire
   sparks: Point | null; // the bug-fixing workshop, while someone works there
+  rocket: Point | null; // set while the rocket launches: pours out smoke
+  clear: boolean; // a clear night: shooting stars
+  aurora: boolean; // and now and then an aurora
 };
 
 const GH = 240; // rows, as the ground
@@ -83,6 +86,9 @@ export default function Fx({ ratio, scene, player }: { ratio: number; scene: Sce
     let nextSpark = 0;
     let nextDust = 0;
     let lastPrint = { x: -99, y: -99 };
+    let nextLaunchSmoke = 0;
+    let star: { x: number; y: number; age: number } | null = null;
+    let nextStar = performance.now() + rnd(3000, 8000);
     let foot = 1;
     const clouds = Array.from({ length: 4 }, (_, i) => ({ x: rnd(0, W), y: rnd(10, GH - 10), r: rnd(28, 46), v: rnd(3, 6) * (i % 2 ? 1 : 0.7) }));
 
@@ -143,6 +149,11 @@ export default function Fx({ ratio, scene, player }: { ratio: number; scene: Sce
           }
           nextSmoke = t + 350;
         }
+        if (s.rocket && t > nextLaunchSmoke) {
+          const [x, y] = xy(s.rocket);
+          for (let i = 0; i < 3; i++) emit({ kind: "smoke", x: x + rnd(-4, 4), y: y + rnd(-2, 4), vx: rnd(-10, 10), vy: rnd(-4, 2), life: rnd(1.2, 2.2) });
+          nextLaunchSmoke = t + 40;
+        }
         if (s.sparks && t > nextSpark) {
           const [x, y] = xy(s.sparks);
           for (let i = 0; i < 3; i++) emit({ kind: "spark", x, y, vx: rnd(-22, 22), vy: rnd(-34, -16), life: rnd(0.4, 0.8) });
@@ -190,6 +201,33 @@ export default function Fx({ ratio, scene, player }: { ratio: number; scene: Sce
           g.addColorStop(1, "rgba(255, 180, 90, 0)");
           a.fillStyle = g;
           a.fillRect(x - l.r, y - l.r, 2 * l.r, 2 * l.r);
+        }
+      }
+
+      if (!still && s.night === "night" && s.aurora) {
+        // Aurora: wavy green-to-teal curtains across the top of the sky, in 2-pixel columns.
+        for (let x = 0; x < W; x += 2) {
+          const y = Math.round(8 + Math.sin(x / 23 + t / 2200) * 6 + Math.sin(x / 9 + t / 1300) * 2);
+          const hue = 150 + Math.sin(x / 40 + t / 5000) * 30;
+          a.fillStyle = `hsla(${hue}, 90%, 60%, ${0.1 + 0.07 * Math.sin(x / 15 + t / 900)})`;
+          a.fillRect(x, y, 2, 16 + Math.round(Math.sin(x / 31) * 5));
+        }
+      }
+      if (!still && s.night === "night" && s.clear) {
+        // Now and then a shooting star streaks down the sky with a fading tail.
+        if (!star && t > nextStar) star = { x: rnd(W * 0.3, W), y: rnd(0, GH * 0.3), age: 0 };
+        if (star) {
+          star.age += dt;
+          star.x -= 170 * dt;
+          star.y += 70 * dt;
+          for (let i = 0; i < 8; i++) {
+            a.fillStyle = `rgba(255, 255, 230, ${(1 - i / 8) * (1 - star.age / 0.8)})`;
+            a.fillRect(Math.round(star.x + i * 2.4), Math.round(star.y - i), 1, 1);
+          }
+          if (star.age > 0.8) {
+            star = null;
+            nextStar = t + rnd(5000, 14000);
+          }
         }
       }
 

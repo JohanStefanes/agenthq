@@ -378,9 +378,16 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const [wearTick, setWearTick] = useState(0);
   const [focus, setFocus] = useState<string | null>(null);
   const [others, setOthers] = useState<Player[]>([]);
+  const [launch, setLaunch] = useState<number | null>(null);
+  // A real merge: the rocket lifts off from MERGING, then the fireworks and the banner follow.
+  const liftOff = (text: string) => {
+    setLaunch(Date.now());
+    setMerged(Date.now());
+    setTimeout(() => setParty({ at: Date.now(), text, where: PLACES.shipping.at }), 1800);
+  };
   const [emotes, setEmotes] = useState<Record<string, { e: string; at: number }>>({});
   // ?night=night|dusk|day and ?weather=rain|sun|clouds|rainbow force the sky, for checking effects any time of day.
-  const [debug, setDebug] = useState<{ night?: string; weather?: string }>({});
+  const [debug, setDebug] = useState<{ night?: string; weather?: string; aurora?: boolean }>({});
   const keyed = useRef<string[]>([]); // agents on number keys 1-9, in drawing order
   const [pigeons, setPigeons] = useState<{ id: number; from: string; to: string[] }[]>([]);
   const password = useRef("");
@@ -413,7 +420,9 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     setWearTick(1);
     setNotify(typeof Notification !== "undefined" && Notification.permission === "granted" && load("hq.notify") === "1");
     const q = new URLSearchParams(location.search);
-    setDebug({ night: q.get("night") ?? undefined, weather: q.get("weather") ?? undefined });
+    setDebug({ night: q.get("night") ?? undefined, weather: q.get("weather") ?? undefined, aurora: q.has("aurora") });
+    // ?merge plays a fake merge a moment after loading, to see the launch.
+    if (q.has("merge")) setTimeout(() => liftOff("PR #0 TEST MERGED!"), 2500);
     setMounted(true);
   }, []);
 
@@ -505,8 +514,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
           .forEach((q) => {
             // shortcut: a PR closed without merging also leaves the open list and gets fireworks; ask GitHub for mergedAt if that matters.
             push(`🏆 Quest complete! #${q.number} ${q.title}`, "?", "fanfare");
-            setParty({ at: Date.now(), text: `PR #${q.number} MERGED!`, where: PLACES.shipping.at });
-            setMerged(Date.now());
+            liftOff(`PR #${q.number} MERGED!`);
           });
         const known = new Set(a.quests.map((q) => q.number));
         b.quests
@@ -735,6 +743,8 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const mood = (Object.keys(MOOD) as Weather[]).find((w) => w === debug.weather) ?? weather(heroes, merged === null || replaying ? Infinity : now - merged);
   const partying = party && now - party.at < PARTY_MS ? party : null;
   const crown = champ(heroes);
+  const launching = launch !== null && now - launch < 3000;
+  const clear = mood === "sun" || mood === "rainbow";
   // The construction site grows a floor per open PR and per builder, and is topped out for a while after a merge.
   const floors = Math.min(5, (state.quests?.length ?? 0) + heroes.filter((h) => h.activity === "building").length);
   const toppedOut = mood === "rainbow";
@@ -997,7 +1007,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
 
   return (
     <main className="game">
-      <div className="stage" ref={stage} aria-label="World map" onPointerDown={clickMap}>
+      <div className={launching ? "stage shake" : "stage"} ref={stage} aria-label="World map" onPointerDown={clickMap}>
         <div className={mood === "rain" ? "world windy" : "world"} style={camera}>
           <Ground ratio={ratio} />
           <Wear tick={wearTick} />
@@ -1024,7 +1034,10 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             const p = PLACES[id];
             return (
               <div key={id} className={inRoom(id).length ? "place" : "place empty"}>
-                <span className="landmark" style={at(p.at, { zIndex: depth(p.at), ...(id === "building" && { scale: `${0.8 + floors * 0.08}` }) })}>
+                <span
+                  key={id === "shipping" && launching ? launch : id}
+                  className={id === "shipping" && launching ? "landmark launching" : "landmark"}
+                  style={at(p.at, { zIndex: depth(p.at), ...(id === "building" && { scale: `${0.8 + floors * 0.08}` }) })}>
                   <Px e={id === "building" && toppedOut ? "🏢" : p.landmark} />
                 </span>
                 {id === "building" && !toppedOut && floors > 0 && (
@@ -1098,10 +1111,14 @@ export default function HQ({ initial }: { initial: HQState | null }) {
               flowers: [PROPS.flowers.at, ...trees.filter((t) => /[🌻🌼🌷]/u.test(t.icon))],
               smoke: [off(CAMP, 0, -6), off(PLACES.fixing.at, 2.5, -9)],
               sparks: inRoom("fixing").some((h) => h.active) ? off(PLACES.fixing.at, -4, 2) : null,
+              rocket: launching ? off(PLACES.shipping.at, 0, 4) : null,
+              clear,
+              aurora: debug.aurora || (clear && Math.floor(now / 1_200_000) % 3 === 0), // 20 minutes of every hour
               lights: [
                 ...ROOM_IDS.map((id) => ({ ...off(PLACES[id].at, 9, -9), r: 16 })),
                 ...visible.filter((h) => h.active).map((h) => ({ ...spot(h), r: 11 })),
                 { ...CAMP, r: 26 },
+                { ...PLACES.shipping.at, r: launching ? 40 : 14 },
                 ...others.map((o) => ({ ...o, r: 9 })),
                 ...(playing ? [{ ...pos.current, r: 9 }] : []),
               ],
