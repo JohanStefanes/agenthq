@@ -93,22 +93,27 @@ const PEOPLE = 1000;
 
 // Every road has its own character: how far it bends, how much it winds, how wide it is.
 // Main roads run from the town square; narrow footpaths link neighbouring places.
-type Road = { from: Point; to: Point; bend: number; wiggle: number; waves: number; w: number };
+// Cobbled roads are paved; where any road meets water it becomes a wooden deck (the lake bridge, the harbour pier).
+type Road = { from: Point; to: Point; bend: number; wiggle: number; waves: number; w: number; cobbled?: boolean; fence?: [number, number] };
 const P = (id: RoomId) => PLACES[id].at;
 const ROADS: Road[] = [
-  { from: HUB, to: P("building"), bend: 0.22, wiggle: 1.6, waves: 2.5, w: 1 },
+  { from: HUB, to: P("building"), bend: 0.22, wiggle: 1.6, waves: 2.5, w: 1, fence: [0.35, 0.7] },
   { from: HUB, to: P("fixing"), bend: -0.08, wiggle: 0.7, waves: 1.5, w: 0.85 },
   { from: HUB, to: P("reviewing"), bend: 0.2, wiggle: 1.1, waves: 2, w: 1 },
-  { from: HUB, to: P("shipping"), bend: -0.16, wiggle: 0.5, waves: 1, w: 1.25 }, // the main road down to the harbour
+  { from: HUB, to: P("shipping"), bend: -0.16, wiggle: 0.5, waves: 1, w: 1.25, cobbled: true }, // the main road down to the harbour
   { from: HUB, to: P("waiting"), bend: 0.12, wiggle: 1.3, waves: 3, w: 0.8 },
   { from: HUB, to: P("resting"), bend: -0.24, wiggle: 1.1, waves: 2, w: 0.9 },
-  { from: HUB, to: P("retired"), bend: 0.14, wiggle: 1.8, waves: 2.5, w: 0.8 },
+  { from: HUB, to: P("retired"), bend: 0.14, wiggle: 1.8, waves: 2.5, w: 0.8, fence: [0.3, 0.6] },
   { from: P("building"), to: P("fixing"), bend: -0.2, wiggle: 1.2, waves: 3, w: 0.5 },
   { from: P("fixing"), to: P("reviewing"), bend: -0.14, wiggle: 1, waves: 2, w: 0.5 },
   { from: P("reviewing"), to: P("shipping"), bend: -0.18, wiggle: 0.9, waves: 2.5, w: 0.55 },
   { from: P("waiting"), to: P("resting"), bend: 0.25, wiggle: 0.8, waves: 2, w: 0.55 },
-  { from: P("resting"), to: P("retired"), bend: -0.38, wiggle: 0.8, waves: 3, w: 0.5 }, // bends north round the lake
+  { from: P("resting"), to: P("retired"), bend: 0.03, wiggle: 0.3, waves: 2, w: 0.55 }, // over the lake on a bridge
+  { from: P("shipping"), to: { left: 98.5, top: 60 }, bend: 0, wiggle: 0, waves: 0, w: 0.6 }, // the pier
 ];
+// Signposts where footpaths leave a place, and rocks, bushes and logs along the way.
+const FOOTPATHS = ROADS.filter((r) => r.from !== HUB && r.w < 0.7);
+const ROADSIDE = ["🪨", "🌿", "🪵", "🌿"];
 // A point a fraction t along a road: a curve, plus a meander that fades out at both ends so it meets places cleanly.
 function along({ from, to, bend, wiggle, waves }: Road, t: number): Point {
   const dx = to.left - from.left;
@@ -124,6 +129,21 @@ function along({ from, to, bend, wiggle, waves }: Road, t: number): Point {
     top: u * u * from.top + 2 * u * t * mid.top + t * t * to.top + py * sway,
   };
 }
+// Which way is sideways from a road at t, as a unit step in h (so it is the same distance on any screen shape).
+function across(r: Road, t: number) {
+  const a = along(r, Math.max(0, t - 0.01));
+  const b = along(r, Math.min(1, t + 0.01));
+  const dx = (b.left - a.left) * RATIO;
+  const dy = b.top - a.top;
+  const len = Math.hypot(dx, dy) || 1;
+  return { left: -dy / len, top: dx / len };
+}
+// A point beside a road: `h` of map height off its middle, on side +1 or -1.
+const beside = (r: Road, t: number, side: number, h: number) => {
+  const p = along(r, t);
+  const n = across(r, t);
+  return { left: p.left + (n.left * side * h) / RATIO, top: p.top + n.top * side * h };
+};
 // Trees keep further off the wide roads than the footpaths.
 const onRoad = (p: Point) => ROADS.some((r) => Array.from({ length: 25 }, (_, i) => i / 24).some((t) => dist(p, along(r, t)) < 2.8 + 2.8 * r.w));
 
@@ -133,10 +153,23 @@ function makeTrees() {
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const kinds = ["🌲", "🌳", "🌲", "🌳", "🌲", "🌼", "🪨", "🌷", "🍄"];
   const out: (Point & { icon: string })[] = [];
-  for (let i = 0; i < 400 && out.length < 120; i++) {
+  const b = boardRect();
+  const clear = (p: Point) =>
+    p.left < SEA - 2 && dist(p, LAKE) > 15 && !ROOM_IDS.some((id) => dist(p, PLACES[id].at) < 13) &&
+    !(p.left > b.left - 2 && p.left < b.left + b.width + 2 && p.top > b.top - 3 && p.top < b.top + b.height + 4);
+  FOOTPATHS.forEach((r) => {
+    const sign = beside(r, 0.24, 1, 2.6 + 2.4 * r.w);
+    if (clear(sign)) out.push({ ...sign, icon: "🪧" });
+  });
+  ROADS.forEach((r, i) =>
+    [0.32, 0.56, 0.8].forEach((t, k) => {
+      const p = beside(r, t, (i + k) % 2 ? 1 : -1, 2.6 + 2.6 * r.w);
+      if (clear(p)) out.push({ ...p, icon: ROADSIDE[(i + k) % ROADSIDE.length] });
+    }),
+  );
+  for (let i = 0; i < 400 && out.length < 150; i++) {
     const p = { left: 1 + rnd() * 98, top: 3 + rnd() * 96 };
     const icon = kinds[Math.floor(rnd() * kinds.length)];
-    const b = boardRect();
     if (p.left > SEA - 1 || dist(p, LAKE) < 16 || onRoad(p)) continue;
     if (ROOM_IDS.some((id) => dist(p, PLACES[id].at) < 21)) continue;
     if (p.left > b.left - 3 && p.left < b.left + b.width + 3 && p.top > b.top - 4 && p.top < b.top + b.height + 6) continue;
@@ -148,7 +181,7 @@ function makeTrees() {
 // Ground is painted pixel by pixel into a tiny canvas and scaled up without smoothing: that is the pixel-art look.
 const GH = 240; // pixels down the map; higher = finer pixels
 // Points along every road, used to paint the dirt paths.
-const ROAD_DOTS = ROADS.flatMap((r) => Array.from({ length: 240 }, (_, i) => ({ ...along(r, i / 239), w: r.w })));
+const ROAD_DOTS = ROADS.flatMap((r) => Array.from({ length: 240 }, (_, i) => ({ ...along(r, i / 239), w: r.w, cobbled: !!r.cobbled })));
 // "#rrggbb" to [r, g, b].
 const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 // Smooth value noise in 0..1, the same on every visit: patches of ground that blend instead of flickering per pixel.
@@ -186,6 +219,19 @@ function dirt(road: number, roadDist: Float32Array, x: number, y: number, GW: nu
   if ((road > 0.55 && road < 0.85) || (road > 1.0 && road < 1.15 && noise % 2)) return [150, 116, 76].map((v) => v + tone); // ruts
   return [182, 146, 100].map((v) => v + tone);
 }
+// Cobblestones in offset rows, each stone a slightly different grey, with dark mortar between.
+function cobble(x: number, y: number) {
+  const row = Math.floor(y / 3);
+  const sx = x + (row % 2) * 2;
+  if (y % 3 === 0 || sx % 4 === 0) return [96, 90, 84];
+  const v = Math.round((hash(Math.floor(sx / 4), row) - 0.5) * 30);
+  return [152 + v, 147 + v, 138 + v];
+}
+// Wooden planks for bridges and piers: seams between boards, a rail along each side with posts.
+function planks(x: number, road: number, n: number) {
+  if (road > 1.35) return x % 8 === 0 ? [62, 40, 22] : [104, 70, 40];
+  return x % 3 === 0 ? [96, 64, 38] : [160, 114, 68].map((v) => v + n * 3);
+}
 // Painted grounds by width, so a resize back to an earlier shape is instant.
 const painted = new Map<number, ImageData>();
 function paintGround() {
@@ -195,6 +241,7 @@ function paintGround() {
   const img = new ImageData(GW, GH);
   // Distance to the nearest road, stamped around each road dot: far cheaper than measuring every pixel to every dot.
   const roadDist = new Float32Array(GW * GH).fill(99);
+  const paved = new Uint8Array(GW * GH); // 1 where the nearest road is cobbled
   const r = Math.ceil((3.2 * GH) / 100); // reaches the edge of the widest road
   for (const d of ROAD_DOTS) {
     const cx = Math.floor((d.left / 100) * GW);
@@ -202,7 +249,10 @@ function paintGround() {
     for (let y = Math.max(0, cy - r); y <= Math.min(GH - 1, cy + r); y++)
       for (let x = Math.max(0, cx - r); x <= Math.min(GW - 1, cx + r); x++) {
         const v = dist({ left: ((x + 0.5) / GW) * 100, top: ((y + 0.5) / GH) * 100 }, d) / d.w; // narrow roads look further away
-        if (v < roadDist[y * GW + x]) roadDist[y * GW + x] = v;
+        if (v < roadDist[y * GW + x]) {
+          roadDist[y * GW + x] = v;
+          paved[y * GW + x] = d.cobbled ? 1 : 0;
+        }
       }
   }
   for (let y = 0; y < GH; y++)
@@ -218,12 +268,15 @@ function paintGround() {
       const lake = ((p.left - LAKE.left) / (12 / RATIO)) ** 2 + ((p.top - LAKE.top) / 8) ** 2 + (fine - 0.5) * 0.12;
       const sea = p.left - shore; // > 0 is water, and how far out
       let rgb: number[];
-      if (sea > 0 || lake < 1) {
+      const deck = roadDist[y * GW + x] < 1.75;
+      if (deck && (sea > -1.8 || lake < 1.28)) rgb = planks(x, roadDist[y * GW + x], n);
+      else if (sea > 0 || lake < 1) {
         // Water gets darker with depth: foam at the edge, then shallows, then deep blue.
         const depth = sea > 0 ? sea / 6 : 1 - lake;
         const band = Math.floor(depth * 4 + grain);
         rgb = band <= 0 ? [168, 222, 255] : WATER_DEPTH[Math.min(WATER_DEPTH.length - 1, band - 1)];
         if (noise % 29 === 0) rgb = rgb.map((v) => v + 22);
+        if ((roadDist[(y - 1) * GW + x] ?? 99) < 1.75 || (roadDist[(y - 2) * GW + x] ?? 99) < 1.75) rgb = rgb.map((v) => Math.round(v * 0.7)); // the deck's shadow
       } else if (sea > -1.8 || lake < 1.28) {
         // Sand on the beach and around the lake, wet and darker right at the water.
         const wet = sea > -0.6 || lake < 1.08;
@@ -233,7 +286,8 @@ function paintGround() {
         const place = ROOM_IDS.find(
           (id) => ((p.left - PLACES[id].at.left) / (11 / RATIO)) ** 2 + ((p.top - PLACES[id].at.top) / 10) ** 2 < 1 + (broad - 0.5) * 0.4,
         );
-        if (road < 1.75) rgb = dirt(road, roadDist, x, y, GW, broad, noise, n);
+        if (place === "planning") rgb = cobble(x, y); // the paved town square
+        else if (road < 1.75) rgb = paved[y * GW + x] ? (road > 1.4 ? [112, 106, 98] : cobble(x, y)) : dirt(road, roadDist, x, y, GW, broad, noise, n);
         else if (road < 2.35) rgb = noise % 3 ? [96, 116, 60].map((v) => v + n * 2) : GRASS[1]; // trampled verge, grass creeping back
         else if (place) rgb = hex(PLACES[place].ground).map((v) => v + n * 3 + Math.round((fine - 0.5) * 16));
         else {
@@ -243,6 +297,21 @@ function paintGround() {
       }
       img.data.set([...rgb, 255], (y * GW + x) * 4);
     }
+  // Wooden fences along stretches of some roads: a rail with a post every few pixels, on both sides.
+  const put = (p: Point, rgb: number[]) => {
+    const x = Math.floor((p.left / 100) * GW);
+    const y = Math.floor((p.top / 100) * GH);
+    if (x >= 0 && x < GW && y >= 0 && y < GH) img.data.set([...rgb, 255], (y * GW + x) * 4);
+  };
+  for (const r of ROADS) {
+    if (!r.fence) continue;
+    for (const side of [-1, 1])
+      for (let i = 0, t = r.fence[0]; t <= r.fence[1]; t += 0.002, i++) {
+        const p = beside(r, t, side, 2.5 * r.w);
+        put(p, [176, 132, 80]);
+        if (i % 10 === 0) put({ left: p.left, top: p.top - 100 / GH }, [72, 48, 26]); // post
+      }
+  }
   painted.set(GW, img);
   return img;
 }
