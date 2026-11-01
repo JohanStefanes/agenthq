@@ -29,7 +29,7 @@ type Me = string; // a teammate's name, or "watch"
 type RoomId = Hero["activity"];
 
 // Agents walk to the place that matches what they're doing (see lib/activity.ts); idle agents go to the campfire.
-// Positions are % of the world; the town square is the hub every road starts from.
+// Positions are % of the world; the main roads start from the town square.
 const PLACES: Record<RoomId, { name: string; icon: string; landmark: string; at: Point; ground: string; props: string[]; blurb: string }> = {
   planning: { name: "NEW TASK", icon: "🗺️", landmark: "⛲", at: { left: 50, top: 47 }, ground: "#8d877a", props: ["🗺️", "🪧"], blurb: "planning and picking up new tasks" },
   building: { name: "BUILDING", icon: "🔨", landmark: "🏗️", at: { left: 20, top: 22 }, ground: "#7a6a4f", props: ["🪵", "🧱"], blurb: "building and improving features" },
@@ -91,21 +91,41 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const depth = (p: Point) => Math.round(p.top * 10);
 const PEOPLE = 1000;
 
-// Each road is a gentle curve from the town square to a place.
-const road = (to: Point) => {
-  const mid = { left: (HUB.left + to.left) / 2 + (to.top - HUB.top) * 0.1, top: (HUB.top + to.top) / 2 - (to.left - HUB.left) * 0.15 };
-  return { from: HUB, mid, to };
-};
-// One road from the hub to every other place; trees keep off them.
-const ROADS = ROOM_IDS.filter((id) => id !== "planning").map((id) => road(PLACES[id].at));
-const onRoad = (p: Point) =>
-  ROADS.some(({ from, mid, to }) =>
-    Array.from({ length: 13 }, (_, i) => i / 12).some((t) => {
-      const u = 1 - t;
-      const q = { left: u * u * from.left + 2 * u * t * mid.left + t * t * to.left, top: u * u * from.top + 2 * u * t * mid.top + t * t * to.top };
-      return dist(p, q) < 5.6;
-    }),
-  );
+// Every road has its own character: how far it bends, how much it winds, how wide it is.
+// Main roads run from the town square; narrow footpaths link neighbouring places.
+type Road = { from: Point; to: Point; bend: number; wiggle: number; waves: number; w: number };
+const P = (id: RoomId) => PLACES[id].at;
+const ROADS: Road[] = [
+  { from: HUB, to: P("building"), bend: 0.22, wiggle: 1.6, waves: 2.5, w: 1 },
+  { from: HUB, to: P("fixing"), bend: -0.08, wiggle: 0.7, waves: 1.5, w: 0.85 },
+  { from: HUB, to: P("reviewing"), bend: 0.2, wiggle: 1.1, waves: 2, w: 1 },
+  { from: HUB, to: P("shipping"), bend: -0.16, wiggle: 0.5, waves: 1, w: 1.25 }, // the main road down to the harbour
+  { from: HUB, to: P("waiting"), bend: 0.12, wiggle: 1.3, waves: 3, w: 0.8 },
+  { from: HUB, to: P("resting"), bend: -0.24, wiggle: 1.1, waves: 2, w: 0.9 },
+  { from: HUB, to: P("retired"), bend: 0.14, wiggle: 1.8, waves: 2.5, w: 0.8 },
+  { from: P("building"), to: P("fixing"), bend: -0.2, wiggle: 1.2, waves: 3, w: 0.5 },
+  { from: P("fixing"), to: P("reviewing"), bend: -0.14, wiggle: 1, waves: 2, w: 0.5 },
+  { from: P("reviewing"), to: P("shipping"), bend: -0.18, wiggle: 0.9, waves: 2.5, w: 0.55 },
+  { from: P("waiting"), to: P("resting"), bend: 0.25, wiggle: 0.8, waves: 2, w: 0.55 },
+  { from: P("resting"), to: P("retired"), bend: -0.38, wiggle: 0.8, waves: 3, w: 0.5 }, // bends north round the lake
+];
+// A point a fraction t along a road: a curve, plus a meander that fades out at both ends so it meets places cleanly.
+function along({ from, to, bend, wiggle, waves }: Road, t: number): Point {
+  const dx = to.left - from.left;
+  const dy = to.top - from.top;
+  const len = Math.hypot(dx, dy);
+  const px = -dy / len;
+  const py = dx / len;
+  const mid = { left: (from.left + to.left) / 2 + px * bend * len, top: (from.top + to.top) / 2 + py * bend * len };
+  const u = 1 - t;
+  const sway = Math.sin(t * Math.PI * waves) * Math.sin(t * Math.PI) * wiggle;
+  return {
+    left: u * u * from.left + 2 * u * t * mid.left + t * t * to.left + px * sway,
+    top: u * u * from.top + 2 * u * t * mid.top + t * t * to.top + py * sway,
+  };
+}
+// Trees keep further off the wide roads than the footpaths.
+const onRoad = (p: Point) => ROADS.some((r) => Array.from({ length: 25 }, (_, i) => i / 24).some((t) => dist(p, along(r, t)) < 2.8 + 2.8 * r.w));
 
 // Same forest on every visit: a seeded scatter that keeps clear of places, roads and water.
 function makeTrees() {
@@ -128,13 +148,7 @@ function makeTrees() {
 // Ground is painted pixel by pixel into a tiny canvas and scaled up without smoothing: that is the pixel-art look.
 const GH = 240; // pixels down the map; higher = finer pixels
 // Points along every road, used to paint the dirt paths.
-const ROAD_DOTS = ROADS.flatMap(({ from, mid, to }) =>
-  Array.from({ length: 200 }, (_, i) => {
-    const t = i / 199;
-    const u = 1 - t;
-    return { left: u * u * from.left + 2 * u * t * mid.left + t * t * to.left, top: u * u * from.top + 2 * u * t * mid.top + t * t * to.top };
-  }),
-);
+const ROAD_DOTS = ROADS.flatMap((r) => Array.from({ length: 240 }, (_, i) => ({ ...along(r, i / 239), w: r.w })));
 // "#rrggbb" to [r, g, b].
 const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 // Smooth value noise in 0..1, the same on every visit: patches of ground that blend instead of flickering per pixel.
@@ -181,13 +195,13 @@ function paintGround() {
   const img = new ImageData(GW, GH);
   // Distance to the nearest road, stamped around each road dot: far cheaper than measuring every pixel to every dot.
   const roadDist = new Float32Array(GW * GH).fill(99);
-  const r = Math.ceil((2.8 * GH) / 100);
+  const r = Math.ceil((3.2 * GH) / 100); // reaches the edge of the widest road
   for (const d of ROAD_DOTS) {
     const cx = Math.floor((d.left / 100) * GW);
     const cy = Math.floor((d.top / 100) * GH);
     for (let y = Math.max(0, cy - r); y <= Math.min(GH - 1, cy + r); y++)
       for (let x = Math.max(0, cx - r); x <= Math.min(GW - 1, cx + r); x++) {
-        const v = dist({ left: ((x + 0.5) / GW) * 100, top: ((y + 0.5) / GH) * 100 }, d);
+        const v = dist({ left: ((x + 0.5) / GW) * 100, top: ((y + 0.5) / GH) * 100 }, d) / d.w; // narrow roads look further away
         if (v < roadDist[y * GW + x]) roadDist[y * GW + x] = v;
       }
   }
