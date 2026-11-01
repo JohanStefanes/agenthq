@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent } from "react";
 import { activity } from "@/lib/activity";
+import Fx from "./Fx";
 import { champ, hat, season, weather, type Weather } from "@/lib/mood";
 import type { Owner } from "@/lib/owner";
 import type { Player } from "@/lib/presence";
@@ -377,6 +378,8 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const [wearTick, setWearTick] = useState(0);
   const [focus, setFocus] = useState<string | null>(null);
   const [others, setOthers] = useState<Player[]>([]);
+  // ?night=night|dusk|day and ?weather=rain|sun|clouds|rainbow force the sky, for checking effects any time of day.
+  const [debug, setDebug] = useState<{ night?: string; weather?: string }>({});
   const keyed = useRef<string[]>([]); // agents on number keys 1-9, in drawing order
   const [pigeons, setPigeons] = useState<{ id: number; from: string; to: string[] }[]>([]);
   const password = useRef("");
@@ -408,6 +411,8 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     } catch {}
     setWearTick(1);
     setNotify(typeof Notification !== "undefined" && Notification.permission === "granted" && load("hq.notify") === "1");
+    const q = new URLSearchParams(location.search);
+    setDebug({ night: q.get("night") ?? undefined, weather: q.get("weather") ?? undefined });
     setMounted(true);
   }, []);
 
@@ -707,14 +712,14 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   // Before the clock starts on the client, use the server's time so both renders match.
   const now = clock ?? Date.parse(state.at);
   const hour = new Date(now).getHours();
-  const night = hour >= 21 || hour < 7 ? "night" : hour >= 18 ? "dusk" : "day";
+  const night = (["night", "dusk", "day"] as const).find((n) => n === debug.night) ?? (hour >= 21 || hour < 7 ? "night" : hour >= 18 ? "dusk" : "day");
   const replaying = past !== null;
   const lit = night !== "day";
   const { decor, snow } = season(new Date(now));
   const heroes = replaying ? heroesAt(state.heroes, past, replayAt) : state.heroes;
   const firstTs = past?.length ? Date.parse(past[past.length - 1].ts) : now;
   const xp = (o: Owner) => heroes.filter((h) => h.owner === o).reduce((sum, h) => sum + h.level, 0);
-  const mood = weather(heroes, merged === null || replaying ? Infinity : now - merged);
+  const mood = (Object.keys(MOOD) as Weather[]).find((w) => w === debug.weather) ?? weather(heroes, merged === null || replaying ? Infinity : now - merged);
   const partying = party && now - party.at < PARTY_MS ? party : null;
   const crown = champ(heroes);
   // The construction site grows a floor per open PR and per builder, and is topped out for a while after a merge.
@@ -1067,7 +1072,19 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             </div>
           </div>
 
-          <div className={`sky ${night}`} aria-hidden />
+          <Fx
+            ratio={ratio}
+            scene={{
+              night,
+              lights: [
+                ...ROOM_IDS.map((id) => ({ ...off(PLACES[id].at, 9, -9), r: 16 })),
+                ...visible.filter((h) => h.active).map((h) => ({ ...spot(h), r: 11 })),
+                { ...CAMP, r: 26 },
+                ...others.map((o) => ({ ...o, r: 9 })),
+                ...(playing ? [{ ...pos.current, r: 9 }] : []),
+              ],
+            }}
+          />
           <div className={`weather ${mood}${snow ? " snow" : ""}`} aria-hidden>
             {(mood === "clouds" || mood === "rain") &&
               [12, 45, 78].map((left, i) => (
