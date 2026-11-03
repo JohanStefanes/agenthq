@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "hq",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "AGENT_MAIL_URL=http://localhost:8765 npx next dev -p 3100"],
+      "port": 3100
+    }
+  ]
+}
