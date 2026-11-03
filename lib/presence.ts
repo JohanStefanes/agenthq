@@ -8,13 +8,16 @@ export const MAX_PLAYERS = 50;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
+// A name from untrusted input: plain text of at most 24 characters.
+export const cleanName = (name: string) => name.replace(/[<>&"'`\\]|[\u0000-\u001f\u007f]/g, "").trim().slice(0, 24);
+
 // A player from untrusted JSON, or null if it is not one: plain-text name of at most 24 characters, position on the map.
 export function toPlayer(input: unknown, now: number): Player | null {
   if (!input || typeof input !== "object") return null;
   const { name, left, top, face, walk } = input as Record<string, unknown>;
   if (typeof name !== "string" || typeof left !== "number" || typeof top !== "number") return null;
   if (!Number.isFinite(left) || !Number.isFinite(top)) return null;
-  const clean = name.replace(/[<>&"'`\\]|[\u0000-\u001f\u007f]/g, "").trim().slice(0, 24);
+  const clean = cleanName(name);
   if (!clean || clean === "watch") return null;
   return {
     name: clean,

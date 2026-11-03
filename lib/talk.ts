@@ -1,0 +1,41 @@
+// The team's own chat. Kept in Upstash Redis, so it works with the Mac off and across Vercel instances.
+export type Talk = { id: string; from: string; text: string; ts: number };
+
+export const MAX_TEXT = 1000;
+const KEEP = 200;
+const KEY = "talk";
+
+// A message from untrusted input, or null if it is not one. Watchers have no name to write under.
+export function toTalk(from: string, text: unknown, now: number, id: string): Talk | null {
+  if (!from || from === "watch" || typeof text !== "string") return null;
+  const clean = text.trim();
+  if (!clean || clean.length > MAX_TEXT) return null;
+  return { id, from, text: clean, ts: now };
+}
+
+async function redis(commands: (string | number)[][]) {
+  const res = await fetch(`${process.env.KV_REST_API_URL}/pipeline`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${process.env.KV_REST_API_TOKEN}` },
+    body: JSON.stringify(commands),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Redis: HTTP ${res.status}`);
+  const out = (await res.json()) as { result?: unknown; error?: string }[];
+  const failed = out.find((r) => r.error);
+  if (failed) throw new Error(`Redis: ${failed.error}`);
+  return out.map((r) => r.result);
+}
+
+// Newest first.
+export async function recentTalks() {
+  const [items] = await redis([["LRANGE", KEY, 0, KEEP - 1]]);
+  return (items as string[]).map((s) => JSON.parse(s) as Talk);
+}
+
+export async function addTalk(talk: Talk) {
+  await redis([
+    ["LPUSH", KEY, JSON.stringify(talk)],
+    ["LTRIM", KEY, 0, KEEP - 1],
+  ]);
+}

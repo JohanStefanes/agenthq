@@ -9,9 +9,14 @@ import type { Owner } from "@/lib/owner";
 import type { Player } from "@/lib/presence";
 import { setMuted, sfx, type Sound } from "@/lib/sfx";
 import type { HQState, Hero, Past } from "@/lib/state";
+import { MAX_TEXT, type Talk } from "@/lib/talk";
 
 // Matches the server cache, so polling faster would only return the same data.
 const POLL_MS = 15_000;
+// The team chat's Redis plan counts every call, and two people don't need faster than this.
+const TALK_POLL_MS = 10_000;
+// Shown while Agent Mail can't be reached: an empty map, so the team chat still works with the Mac off.
+const EMPTY: HQState = { at: new Date(0).toISOString(), heroes: [], quests: null, chat: [], locks: [] };
 // Team colors from globals.css; unknown owner is grey.
 const FIXED: Record<string, string> = { Johan: "var(--johan)", Dion: "var(--dion)", "?": "var(--other)" };
 // Teammates beyond Johan and Dion get a stable color from their name.
@@ -502,7 +507,7 @@ type Dialog = { portrait: string; name: string; owner: Owner; lines: string[]; l
 
 // The whole board: map, player, dialogs, dock. Polls /api/state and turns changes into events.
 export default function HQ({ initial }: { initial: HQState | null }) {
-  const [state, setState] = useState(initial);
+  const [state, setState] = useState(initial ?? EMPTY);
   const [online, setOnline] = useState(initial !== null);
   const [clock, setClock] = useState<number | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -519,6 +524,12 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const [openMsg, setOpenMsg] = useState<number | null>(null);
   const [bigChat, setBigChat] = useState(false);
   const [tab, setTab] = useState<"prs" | "files">("prs");
+  const [chatTab, setChatTab] = useState<"agents" | "team">("agents");
+  const [talks, setTalks] = useState<Talk[]>([]);
+  const [talkKey, setTalkKey] = useState("");
+  const [talkError, setTalkError] = useState("");
+  const [talkSeen, setTalkSeen] = useState(0);
+  const newestTalk = useRef<string | null>(null);
   const [notify, setNotify] = useState(false);
   const [past, setPast] = useState<Past[] | null>(null);
   const [replayAt, setReplayAt] = useState(0);
@@ -571,6 +582,8 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     setMute(m);
     setMuted(m);
     setCoffee(Number(load("hq.coffee") ?? 0));
+    setTalkKey(load("hq.talk") ?? "");
+    setTalkSeen(Number(load("hq.talkSeen") ?? 0));
     try {
       const saved = atob(load("hq.wear") ?? "");
       if (saved.length === wear.length) wear.set(Array.from(saved, (c) => c.charCodeAt(0)));
@@ -857,6 +870,45 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     return () => clearInterval(id);
   }, [me, playing]);
 
+  // Team chat: once unlocked, fetch the messages while the tab is visible. The password is only remembered once it worked.
+  useEffect(() => {
+    if (!talkKey) return;
+    const poll = async () => {
+      if (document.hidden) return;
+      try {
+        const res = await fetch("/api/talk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: talkKey }), cache: "no-store" });
+        const out = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          save("hq.talk", "");
+          setTalkKey("");
+          setTalkError(out.error ?? "Wrong password.");
+          return;
+        }
+        if (!res.ok) throw new Error(out.error ?? `HTTP ${res.status}`);
+        save("hq.talk", talkKey);
+        setTalks(out.talks);
+        setTalkError("");
+      } catch (err) {
+        setTalkError((err as Error).message);
+      }
+    };
+    poll();
+    const id = setInterval(poll, TALK_POLL_MS);
+    return () => clearInterval(id);
+  }, [talkKey]);
+
+  // A new message from someone else plays a sound; reading the team tab marks everything as seen.
+  useEffect(() => {
+    const newest = talks[0];
+    if (!newest) return;
+    if (newestTalk.current && newestTalk.current !== newest.id && newest.from !== me) sfx("coin");
+    newestTalk.current = newest.id;
+    if (chatTab === "team") {
+      setTalkSeen(newest.ts);
+      save("hq.talkSeen", String(newest.ts));
+    }
+  }, [talks, chatTab, me]);
+
   // Typewriter: reveal the current dialog line a few characters at a time.
   const text = dialog?.lines[line] ?? "";
   useEffect(() => {
@@ -901,18 +953,6 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     RATIO = ratio;
     return makeTrees();
   }, [ratio]);
-
-  if (!state) {
-    return (
-      <main className="game">
-        <div className="offline-screen">
-          <h1>AGENT HQ</h1>
-          <p>📡 Lost connection to HQ. Is Johan&apos;s Mac awake with the tunnel running?</p>
-          <p className="blink">Retrying…</p>
-        </div>
-      </main>
-    );
-  }
 
   RATIO = ratio;
   // Before the clock starts on the client, use the server's time so both renders match.
@@ -1212,6 +1252,23 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       setSendState({ busy: false, error: (err as Error).message });
     }
   };
+  const sendTalk = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const text = String(new FormData(form).get("text") ?? "");
+    try {
+      const res = await fetch("/api/talk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: talkKey, name: me, text }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error ?? `HTTP ${res.status}`);
+      setTalks((old) => [out.talk, ...old]);
+      setTalkError("");
+      form.reset();
+    } catch (err) {
+      setTalkError((err as Error).message);
+    }
+  };
+  const canTalk = !!me && me !== "watch";
+  const unread = talks.filter((t) => t.ts > talkSeen && t.from !== me).length;
   const asking = heroes.filter((h) => h.asks);
   // Two agents holding files in the same folder are likely to collide.
   const folder = (p: string) => p.replace(/\/[^/]*$/, "") || p;
@@ -1740,12 +1797,58 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         </section>
 
         <section className="pane">
-          <h2>
-            💬 CHAT · {state.chat.length}
+          <h2 className="tabs">
+            <button type="button" aria-pressed={chatTab === "agents"} onClick={() => setChatTab("agents")}>
+              💬 AGENTS · {state.chat.length}
+            </button>
+            <button type="button" aria-pressed={chatTab === "team"} onClick={() => setChatTab("team")}>
+              🧑‍💻 TEAM{unread > 0 && ` · ${unread} NEW`}
+            </button>
             <button type="button" className="hud-btn small" onClick={() => setBigChat(!bigChat)} aria-expanded={bigChat}>
               {bigChat ? "▼ smaller" : "▲ bigger"}
             </button>
           </h2>
+          {chatTab === "team" ? (
+            <>
+              {talkKey ? (
+                <form key="send" className="talk-form" onSubmit={sendTalk}>
+                  <input name="text" maxLength={MAX_TEXT} required disabled={!canTalk} autoComplete="off" placeholder={canTalk ? `Write as ${me}…` : "Pick a player to write"} aria-label="Message to the team" />
+                  <button type="submit" className="hud-btn small" disabled={!canTalk}>
+                    Send
+                  </button>
+                </form>
+              ) : (
+                <form
+                  key="unlock" // a separate form, so the typed password never stays in the message field
+                  className="talk-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setTalkKey(String(new FormData(e.currentTarget).get("password") ?? ""));
+                  }}
+                >
+                  <input name="password" type="password" required placeholder="HQ password" aria-label="HQ password" />
+                  <button type="submit" className="hud-btn small">
+                    Open
+                  </button>
+                </form>
+              )}
+              {talkError && <p className="talk-err">⚠ {talkError}</p>}
+              <ul className="chat">
+                {talkKey && talks.length === 0 && !talkError && <li className="none">No messages yet.</li>}
+                {talks.map((t) => (
+                  <li key={t.id} style={tint(t.from)}>
+                    <div className="line">
+                      <span className="time">{time(new Date(t.ts).toISOString())}</span>
+                      <span className="who">
+                        <Own o={t.from} /> {t.from}
+                      </span>
+                    </div>
+                    <p className="talk-text">{t.text}</p>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
           <ul className="chat">
             {state.chat.map((c) => {
               const hero = visible.find((h) => h.name === c.sender);
@@ -1767,6 +1870,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
               );
             })}
           </ul>
+          )}
         </section>
 
         <section className="pane">
