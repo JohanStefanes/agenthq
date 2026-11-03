@@ -511,11 +511,9 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
   const [gardens, setGardens] = useState<Garden[]>([]);
   const [parent, setParent] = useState("");
   const [adding, setAdding] = useState<{ path: string; repo: string; busy?: boolean; error?: string } | null>(null);
-  // Reads this garden's data; anything but the home garden needs the password.
+  // Reads this garden's data; anything but the home garden needs the password, and the home garden's message texts do too.
   const readGarden = (path: string) =>
-    garden
-      ? fetch(`${path}?garden=${encodeURIComponent(garden)}`, { cache: "no-store", headers: { "x-hq-password": load("hq.talk") ?? "" } })
-      : fetch(path, { cache: "no-store" });
+    fetch(garden ? `${path}?garden=${encodeURIComponent(garden)}` : path, { cache: "no-store", headers: { "x-hq-password": load("hq.talk") ?? "" } });
   const [talkError, setTalkError] = useState("");
   const [talkSeen, setTalkSeen] = useState(0);
   const newestTalk = useRef<string | null>(null);
@@ -754,8 +752,13 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     const refresh = async () => {
       try {
         const res = await readGarden("/api/state");
+        // An old password would keep counting as a wrong guess, so forget it.
+        if (res.status === 401) {
+          save("hq.talk", "");
+          setTalkKey("");
+        }
         // Wrong password or no such garden: back to the one everyone can see.
-        if (res.status === 401 || res.status === 404) return location.replace("/");
+        if (res.status === 401 || res.status === 404) return garden ? location.replace("/") : undefined;
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const next: HQState = await res.json();
         announce(prev.current, next);
@@ -766,7 +769,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
         setOnline(false);
       }
     };
-    if (garden) refresh(); // nothing was rendered on the server, so don't wait for the first tick
+    if (garden || load("hq.talk")) refresh(); // the server rendered nothing, or only the public view, so don't wait for the first tick
     const poll = setInterval(refresh, POLL_MS);
     return () => {
       clearInterval(tick);
@@ -2034,7 +2037,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
                   <button type="button" className="subject" onClick={() => setOpenMsg(open ? null : c.id)} aria-expanded={open}>
                     {open ? "▾" : "▸"} {c.text}
                   </button>
-                  {open && <p className="body">{c.body}</p>}
+                  {open && <p className="body">{c.body || "🔒 Unlock the team chat with the HQ password to read this."}</p>}
                 </li>
               );
             })}

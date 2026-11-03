@@ -1,4 +1,5 @@
-import { gardenOf, getCachedState } from "@/lib/state";
+import { publicState } from "@/lib/redact";
+import { gardenOf, getCachedState, viewOf } from "@/lib/state";
 
 // Never prerender: the data lives behind the tunnel and changes every few seconds.
 export const dynamic = "force-dynamic";
@@ -7,7 +8,11 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   try {
     const garden = await gardenOf(req);
-    return garden instanceof Response ? garden : Response.json(await getCachedState(garden));
+    if (garden instanceof Response) return garden;
+    const view = await viewOf(req, garden);
+    if (view instanceof Response) return view;
+    const state = await getCachedState(garden);
+    return Response.json(view === "full" ? state : publicState(state));
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 502 });
   }

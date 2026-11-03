@@ -3,6 +3,9 @@ import type { Project } from "./gardens";
 // Client for the Agent Mail server, reached through a tunnel to Johan's Mac.
 const BASE = process.env.AGENT_MAIL_URL!;
 const TOKEN = process.env.AGENT_MAIL_TOKEN!;
+// A hung tunnel must not stall the board; the history is big, so it gets longer.
+const TIMEOUT_MS = 10_000;
+const HISTORY_TIMEOUT_MS = 30_000;
 const PROJECT = process.env.AGENT_MAIL_PROJECT ?? "/Users/kollers/Documents/dev/baselHack26-t3";
 // The garden everyone can see; the others need HQ_PASSWORD.
 export const HOME: Project = { human_key: PROJECT, slug: PROJECT.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") };
@@ -41,6 +44,7 @@ async function rpc(method: string, params: object): Promise<string> {
     headers,
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     cache: "no-store",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`Agent Mail ${method}: HTTP ${res.status}`);
   const body = await res.json();
@@ -56,7 +60,7 @@ export async function getAgents(project: Project): Promise<Agent[]> {
 export async function getMessages(project: Project): Promise<Message[]> {
   // Only the newest messages: the full inbox is ~1 MB and would eat the tunnel's bandwidth on every poll.
   // shortcut: the inbox spans all gardens, so a quiet one can drop out behind busy ones; use a per-project endpoint if that happens.
-  const res = await fetch(`${BASE}/mail/api/unified-inbox?limit=150`, { headers, cache: "no-store" });
+  const res = await fetch(`${BASE}/mail/api/unified-inbox?limit=150`, { headers, cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!res.ok) throw new Error(`Agent Mail inbox: HTTP ${res.status}`);
   const { messages } = (await res.json()) as { messages: Message[] };
   return messages.filter((m) => m.project_slug === project.slug).slice(0, 30);
@@ -80,6 +84,7 @@ export async function getProjects(): Promise<Project[]> {
     headers,
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri: "resource://projects" } }),
     cache: "no-store",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`Agent Mail projects: HTTP ${res.status}`);
   const body = await res.json();
@@ -97,6 +102,7 @@ export async function getReservations(project: Project): Promise<Reservation[]> 
     headers,
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri: `resource://file_reservations/${project.slug}?active_only=true` } }),
     cache: "no-store",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`Agent Mail reservations: HTTP ${res.status}`);
   const body = await res.json();
@@ -106,7 +112,7 @@ export async function getReservations(project: Project): Promise<Reservation[]> 
 
 // The whole recent day, for the replay. Big (~1 MB), so only fetched on demand and cached by the caller.
 export async function getHistory(project: Project): Promise<Message[]> {
-  const res = await fetch(`${BASE}/mail/api/unified-inbox?limit=400`, { headers, cache: "no-store" });
+  const res = await fetch(`${BASE}/mail/api/unified-inbox?limit=400`, { headers, cache: "no-store", signal: AbortSignal.timeout(HISTORY_TIMEOUT_MS) });
   if (!res.ok) throw new Error(`Agent Mail inbox: HTTP ${res.status}`);
   const { messages } = (await res.json()) as { messages: Message[] };
   return messages.filter((m) => m.project_slug === project.slug);
@@ -119,6 +125,7 @@ export async function sendAsOverseer(project: Project, to: string, subject: stri
     headers,
     body: JSON.stringify({ intent: "human_overseer_send", recipients: [to], subject, reason: "", body_md: body, thread_id: null, confirm_multiple: false }),
     cache: "no-store",
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`Agent Mail send: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
 }

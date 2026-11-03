@@ -1,4 +1,4 @@
-import { passwordOk } from "@/lib/auth";
+import { refuse } from "@/lib/auth";
 import { cleanName } from "@/lib/presence";
 import { addTalk, recentTalks, toTalk } from "@/lib/talk";
 
@@ -11,7 +11,8 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const { password, name, text } = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   if (!process.env.HQ_PASSWORD) return Response.json({ error: "Chat is off: HQ_PASSWORD is not set." }, { status: 503 });
-  if (!passwordOk(password)) return Response.json({ error: "Wrong password." }, { status: 401 });
+  const refused = await refuse(req, password);
+  if (refused) return refused;
   try {
     if (text === undefined) return Response.json({ talks: await recentTalks() });
     const talk = toTalk(typeof name === "string" ? cleanName(name) : "", text, Date.now(), crypto.randomUUID());

@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Install: cp scripts/dev.agenthq.tunnel.plist ~/Library/LaunchAgents/ && launchctl load ~/Library/LaunchAgents/dev.agenthq.tunnel.plist -->
+<!-- macOS does not let launchd agents read ~/Documents, so the script runs from a copy, next to a copy of the Vercel link. Install, and repeat after changing tunnel.sh:
+  mkdir -p ~/.agenthq/tunnel/scripts ~/.agenthq/tunnel/.vercel && cp scripts/tunnel.sh ~/.agenthq/tunnel/scripts/ && cp .vercel/project.json ~/.agenthq/tunnel/.vercel/
+  cp scripts/dev.agenthq.tunnel.plist ~/Library/LaunchAgents/ && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.agenthq.tunnel.plist -->
 <plist version="1.0">
 <dict>
   <key>Label</key><string>dev.agenthq.tunnel</string>
   <key>ProgramArguments</key>
-  <array><string>/Users/kollers/Documents/dev/agent-dashboard/scripts/tunnel.sh</string></array>
+  <array><string>/Users/kollers/.agenthq/tunnel/scripts/tunnel.sh</string></array>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key><string>/opt/homebrew/bin:/Users/kollers/.local/bin:/Users/kollers/.nvm/versions/node/v24.13.0/bin:/usr/bin:/bin</string>

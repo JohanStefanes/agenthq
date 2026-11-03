@@ -62,6 +62,7 @@ export async function getOpenPRs(repo: string): Promise<PR[]> {
       headers: { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` },
       body: JSON.stringify({ query: QUERY, variables: { owner, name } }),
       next: { revalidate: 60 },
+      signal: AbortSignal.timeout(8000), // a hung GitHub must not stall the board
     });
     if (!res.ok) throw new Error(`GitHub: HTTP ${res.status}`);
     const body = await res.json();
@@ -75,6 +76,7 @@ export async function getOpenPRs(repo: string): Promise<PR[]> {
     },
     // shortcut: unauthenticated GitHub allows 60 requests/hour per IP; set GITHUB_TOKEN if it hits the limit.
     next: { revalidate: 60 },
+    signal: AbortSignal.timeout(8000), // a hung GitHub must not stall the board
   });
   if (!res.ok) throw new Error(`GitHub: HTTP ${res.status}`);
   const pulls: { number: number; title: string; html_url: string; draft: boolean; updated_at: string }[] =

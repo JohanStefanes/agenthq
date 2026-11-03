@@ -1,12 +1,13 @@
 import { unstable_cache } from "next/cache";
 import { activity, type Activity } from "./activity";
 import { asking } from "./attention";
-import { getAgents, getHistory, getMessages, getProjects, getReservations, HOME } from "./agentmail";
-import { passwordOk } from "./auth";
+import { getAgents, getHistory, getMessages, getProjects, getReservations, HOME, type Message } from "./agentmail";
+import { refuse } from "./auth";
 import { openGarden, type Project } from "./gardens";
 import { avatar } from "./avatar";
 import { owner, type Owner } from "./owner";
 import { getOpenPRs, repoOf, workingOn, type PR } from "./prs";
+import { redact } from "./redact";
 import { redis } from "./talk";
 
 // Agents seen within this window count as working; after that they rest at the campfire.
@@ -47,6 +48,9 @@ export type HQState = { at: string; heroes: Hero[]; quests: Quest[] | null; ques
 // One message from the day's history, for the replay.
 export type Past = { sender: string; subject: string; excerpt: string; ts: string };
 
+// Every text from Agent Mail passes this before it can reach the board.
+const scrub = (m: Message): Message => ({ ...m, subject: redact(m.subject), excerpt: redact(m.excerpt ?? ""), body_md: m.body_md && redact(m.body_md) });
+
 // One fetch from Agent Mail per 15 s, shared by every viewer and tab, instead of one per poll per tab.
 // The garden is an argument, so each one gets its own cache entry. Check access with gardenOf first.
 export const getCachedState = unstable_cache((garden: Project) => getState(garden), ["hq-state"], { revalidate: 15 });
@@ -62,21 +66,34 @@ const linkedRepo = async (slug: string) => ((await redis([["HGET", REPOS_KEY, sl
 // The garden a request asks for (?garden=slug, password in the x-hq-password header), or the response refusing it.
 export async function gardenOf(req: Request): Promise<Project | Response> {
   const slug = new URL(req.url).searchParams.get("garden");
-  const garden = await openGarden(slug, HOME, passwordOk(req.headers.get("x-hq-password")), getCachedProjects);
+  // The home garden is open, so a viewer's password only matters for viewOf.
+  const refused = !slug || slug === HOME.slug ? null : await refuse(req, req.headers.get("x-hq-password"));
+  if (refused && refused.status !== 401) return refused;
+  const garden = await openGarden(slug, HOME, !refused, getCachedProjects);
   if (garden === 401) return Response.json({ error: "This garden needs the HQ password." }, { status: 401 });
   if (garden === 404) return Response.json({ error: "No such garden." }, { status: 404 });
   return garden;
 }
 
+// How much of a garden this request may read, or the response refusing a wrong password. Check access with gardenOf first.
+export async function viewOf(req: Request, garden: Project): Promise<"full" | "public" | Response> {
+  if (garden.slug !== HOME.slug) return "full";
+  const password = req.headers.get("x-hq-password");
+  if (!password) return "public";
+  const refused = await refuse(req, password);
+  if (refused?.status === 401) return refused; // so a browser with an old password forgets it instead of locking its address out
+  return refused ? "public" : "full";
+}
+
 // Builds the whole board from Agent Mail and GitHub. Use getCachedState from pages and routes.
 export async function getState(garden: Project): Promise<HQState> {
   const [agents, messages, reservations] = await Promise.all([
-    getAgents(garden),
-    getMessages(garden),
+    getAgents(garden).then((all) => all.map((a) => ({ ...a, task_description: redact(a.task_description ?? "") }))),
+    getMessages(garden).then((all) => all.map(scrub)),
     // Reservations are extra: if they fail, the board still works.
     getReservations(garden).catch(() => []),
   ]);
-  const locks: Lock[] = reservations.map((r) => ({ agent: r.agent, path: r.path_pattern, reason: r.reason, expires: r.expires_ts }));
+  const locks: Lock[] = reservations.map((r) => ({ agent: r.agent, path: r.path_pattern, reason: redact(r.reason ?? ""), expires: r.expires_ts }));
   // GitHub being down or rate-limited should not take the whole board down.
   const repo = repoOf(garden.slug, garden.slug === HOME.slug) ?? (await linkedRepo(garden.slug).catch(() => null));
   const prs = repo ? await getOpenPRs(repo).catch((e: Error) => e) : new Error("no GitHub repo linked to this garden");
@@ -137,7 +154,7 @@ export async function getState(garden: Project): Promise<HQState> {
 // The day's messages, trimmed to what the replay needs. Fetched only when someone opens the replay.
 export const getCachedHistory = unstable_cache(
   async (garden: Project): Promise<Past[]> =>
-    (await getHistory(garden)).map((m) => ({ sender: m.sender, subject: clean(m.subject), excerpt: m.excerpt.slice(0, 200), ts: m.created_ts })),
+    (await getHistory(garden)).map(scrub).map((m) => ({ sender: m.sender, subject: clean(m.subject), excerpt: m.excerpt.slice(0, 200), ts: m.created_ts })),
   ["hq-history"],
   { revalidate: 300 },
 );

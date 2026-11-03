@@ -1,6 +1,6 @@
 import { revalidateTag } from "next/cache";
 import { ensureProject, HOME } from "@/lib/agentmail";
-import { passwordOk } from "@/lib/auth";
+import { refuse } from "@/lib/auth";
 import { likelyParent, toGardens, toNewGarden } from "@/lib/gardens";
 import { getCachedProjects, linkRepo } from "@/lib/state";
 
@@ -11,7 +11,8 @@ export const dynamic = "force-dynamic";
 // Always a POST, so the password stays in the body.
 export async function POST(req: Request) {
   const { password, path, repo } = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
-  if (!passwordOk(password)) return Response.json({ error: "Wrong password." }, { status: 401 });
+  const refused = await refuse(req, password);
+  if (refused) return refused;
   try {
     if (path === undefined) {
       const projects = await getCachedProjects();
