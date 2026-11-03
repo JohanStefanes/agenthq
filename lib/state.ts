@@ -7,6 +7,7 @@ import { openGarden, type Project } from "./gardens";
 import { avatar } from "./avatar";
 import { owner, type Owner } from "./owner";
 import { getOpenPRs, repoOf, workingOn, type PR } from "./prs";
+import { redis } from "./talk";
 
 // Agents seen within this window count as working; after that they rest at the campfire.
 const ACTIVE_MS = 15 * 60 * 1000;
@@ -49,7 +50,14 @@ export type Past = { sender: string; subject: string; excerpt: string; ts: strin
 // One fetch from Agent Mail per 15 s, shared by every viewer and tab, instead of one per poll per tab.
 // The garden is an argument, so each one gets its own cache entry. Check access with gardenOf first.
 export const getCachedState = unstable_cache((garden: Project) => getState(garden), ["hq-state"], { revalidate: 15 });
-export const getCachedProjects = unstable_cache(() => getProjects(), ["hq-projects"], { revalidate: 60 });
+export const getCachedProjects = unstable_cache(() => getProjects(), ["hq-projects"], { revalidate: 60, tags: ["hq-projects"] });
+
+// A garden's GitHub repo, set when it was added in the board. In Redis, so linking one needs no redeploy.
+const REPOS_KEY = "garden-repos";
+export async function linkRepo(slug: string, repo: string) {
+  await redis([["HSET", REPOS_KEY, slug, repo]]);
+}
+const linkedRepo = async (slug: string) => ((await redis([["HGET", REPOS_KEY, slug]]))[0] as string | null) ?? null;
 
 // The garden a request asks for (?garden=slug, password in the x-hq-password header), or the response refusing it.
 export async function gardenOf(req: Request): Promise<Project | Response> {
@@ -70,7 +78,7 @@ export async function getState(garden: Project): Promise<HQState> {
   ]);
   const locks: Lock[] = reservations.map((r) => ({ agent: r.agent, path: r.path_pattern, reason: r.reason, expires: r.expires_ts }));
   // GitHub being down or rate-limited should not take the whole board down.
-  const repo = repoOf(garden.slug, garden.slug === HOME.slug);
+  const repo = repoOf(garden.slug, garden.slug === HOME.slug) ?? (await linkedRepo(garden.slug).catch(() => null));
   const prs = repo ? await getOpenPRs(repo).catch((e: Error) => e) : new Error("no GitHub repo linked to this garden");
   const now = Date.now();
   const quests =

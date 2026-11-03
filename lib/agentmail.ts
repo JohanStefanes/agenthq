@@ -1,6 +1,6 @@
 import type { Project } from "./gardens";
 
-// Read-only client for the Agent Mail server, reached through a tunnel to Johan's Mac.
+// Client for the Agent Mail server, reached through a tunnel to Johan's Mac.
 const BASE = process.env.AGENT_MAIL_URL!;
 const TOKEN = process.env.AGENT_MAIL_TOKEN!;
 const PROJECT = process.env.AGENT_MAIL_PROJECT ?? "/Users/kollers/Documents/dev/baselHack26-t3";
@@ -60,6 +60,17 @@ export async function getMessages(project: Project): Promise<Message[]> {
   if (!res.ok) throw new Error(`Agent Mail inbox: HTTP ${res.status}`);
   const { messages } = (await res.json()) as { messages: Message[] };
   return messages.filter((m) => m.project_slug === project.slug).slice(0, 30);
+}
+
+// Creates the project if it is new; safe to repeat. Anything but a project back means Agent Mail refused the path.
+export async function ensureProject(path: string): Promise<Project> {
+  const text = await rpc("tools/call", { name: "ensure_project", arguments: { human_key: path } });
+  let project: Project | undefined;
+  try {
+    project = JSON.parse(text);
+  } catch {}
+  if (typeof project?.slug !== "string") throw new Error(`Agent Mail refused it: ${text.slice(0, 200)}`);
+  return project;
 }
 
 // Every project agents registered, as an MCP resource. Each one is a garden.

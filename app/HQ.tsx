@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent } from "react";
 import { activity } from "@/lib/activity";
 import Fx from "./Fx";
-import type { Garden } from "@/lib/gardens";
+import { repoFromGitConfig, type Garden } from "@/lib/gardens";
 import { sheet, type Look, type Tool } from "./sprite";
 import { champ, feeling, hat, season, weather, type Weather } from "@/lib/mood";
 import type { Owner } from "@/lib/owner";
@@ -479,6 +479,13 @@ type Target = { id: string; at: Point; label: string };
 type Dialog = { portrait: string; name: string; owner: Owner; lines: string[]; links?: { href: string; text: string }[]; agent?: string };
 
 // The whole board: map, player, dialogs, dock. Polls /api/state and turns changes into events.
+// The part of the browser's folder picker this page uses; TypeScript's DOM types don't include it yet.
+type FolderHandle = {
+  name: string;
+  getDirectoryHandle(name: string): Promise<FolderHandle>;
+  getFileHandle(name: string): Promise<{ getFile(): Promise<File> }>;
+};
+
 export default function HQ({ initial, garden }: { initial: HQState | null; garden: string | null }) {
   const [state, setState] = useState(initial ?? EMPTY);
   const [online, setOnline] = useState(initial !== null);
@@ -501,6 +508,8 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
   const [talks, setTalks] = useState<Talk[]>([]);
   const [talkKey, setTalkKey] = useState("");
   const [gardens, setGardens] = useState<Garden[]>([]);
+  const [parent, setParent] = useState("");
+  const [adding, setAdding] = useState<{ path: string; repo: string; busy?: boolean; error?: string } | null>(null);
   // Reads this garden's data; anything but the home garden needs the password.
   const readGarden = (path: string) =>
     garden
@@ -620,6 +629,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
       if (e.key !== "Escape") return;
       setDialog(null);
       setCompose(null);
+      setAdding(null);
       setFocus(null);
     };
     window.addEventListener("keydown", esc);
@@ -629,7 +639,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
   // Number keys: 1-9 follow an agent with the camera, 0 zooms back out.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest("input, textarea, select") || !/^[0-9]$/.test(e.key)) return;
+      if ((e.target as HTMLElement).closest("input, textarea, select, .compose") || !/^[0-9]$/.test(e.key)) return;
       setFocus(e.key === "0" ? null : (keyed.current[Number(e.key) - 1] ?? null));
     };
     window.addEventListener("keydown", key);
@@ -758,7 +768,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     const keys = new Set<string>();
     const MOVE = ["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d"];
     const down = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest("input, textarea, select")) return;
+      if ((e.target as HTMLElement).closest("input, textarea, select, .compose")) return;
       const k = e.key.toLowerCase();
       if (k === "shift") keys.add(k);
       else if (MOVE.includes(k)) {
@@ -868,9 +878,11 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     if (!talkKey) return setGardens([]);
     let gone = false;
     fetch("/api/gardens", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: talkKey }) })
-      .then((res) => (res.ok ? res.json() : { gardens: [] }))
-      .then((out: { gardens: Garden[] }) => {
-        if (!gone) setGardens(out.gardens);
+      .then((res) => (res.ok ? res.json() : { gardens: [], parent: "" }))
+      .then((out: { gardens: Garden[]; parent: string }) => {
+        if (gone) return;
+        setGardens(out.gardens);
+        setParent(load("hq.parent") || out.parent);
       })
       .catch(() => {});
     return () => {
@@ -1248,6 +1260,37 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
       setDialog(null);
     } catch {
       setToasts((t) => [...t.slice(-2), { id: Date.now(), text: "⏪ Couldn't load the day's history", owner: "?" }]);
+    }
+  };
+  // Browsers only tell a folder's name, not where it is, so the full path is a guess for you to check.
+  const pickFolder = async () => {
+    try {
+      const dir = await (window as unknown as { showDirectoryPicker(): Promise<FolderHandle> }).showDirectoryPicker();
+      const config = await dir
+        .getDirectoryHandle(".git")
+        .then((git) => git.getFileHandle("config"))
+        .then((file) => file.getFile())
+        .then((file) => file.text())
+        .catch(() => ""); // not a repo, or a worktree where .git is a file
+      // Esc while the picker is open means the dialog stays closed.
+      setAdding((a) => a && { path: parent ? `${parent}/${dir.name}` : "", repo: repoFromGitConfig(config) ?? "" });
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") setAdding((a) => a && { ...a, error: (err as Error).message });
+    }
+  };
+  const addGarden = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!adding) return;
+    setAdding({ ...adding, busy: true, error: undefined });
+    try {
+      const res = await fetch("/api/gardens", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: talkKey, path: adding.path.trim(), repo: adding.repo.trim() }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error ?? `HTTP ${res.status}`);
+      save("hq.parent", adding.path.trim().replace(/\/[^/]*\/?$/, ""));
+      if (out.warning) window.alert(out.warning);
+      location.assign(out.home ? "/" : `/?garden=${encodeURIComponent(out.slug)}`);
+    } catch (err) {
+      setAdding((a) => a && { ...a, busy: false, error: (err as Error).message });
     }
   };
   const send = async (e: FormEvent<HTMLFormElement>) => {
@@ -1671,6 +1714,38 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
           </form>
         )}
 
+        {adding && (
+          <form className="compose" onSubmit={addGarden} role="dialog" aria-label="Add a project">
+            <b>🌱 Add a project</b>
+            {"showDirectoryPicker" in window && (
+              <button type="button" className="hud-btn" onClick={pickFolder} autoFocus>
+                📁 Choose folder
+              </button>
+            )}
+            <input
+              autoFocus={!("showDirectoryPicker" in window)}
+              value={adding.path}
+              onChange={(e) => setAdding({ ...adding, path: e.target.value })}
+              placeholder={`${parent || "/Users/you/dev"}/my-repo`}
+              maxLength={500}
+              required
+              spellCheck={false}
+              aria-label="Full path of the folder"
+            />
+            <small>Check this path: browsers hide where a folder is. It must be the repo&apos;s root, or sessions end up in another garden.</small>
+            <input value={adding.repo} onChange={(e) => setAdding({ ...adding, repo: e.target.value })} placeholder="GitHub repo, for its PRs: owner/name" maxLength={200} spellCheck={false} aria-label="GitHub repo" />
+            {adding.error && <p className="err" role="alert">⚠ {adding.error}</p>}
+            <span className="compose-buttons">
+              <button type="button" className="hud-btn" onClick={() => setAdding(null)}>
+                Cancel
+              </button>
+              <button type="submit" className="hud-btn" disabled={adding.busy}>
+                {adding.busy ? "Adding…" : "Add"}
+              </button>
+            </span>
+          </form>
+        )}
+
         {replaying && (
           <div className="replay">
             <button type="button" className="hud-btn small" onClick={() => setReplayPlaying(!replayPlaying)} aria-label={replayPlaying ? "Pause" : "Play"}>
@@ -1813,6 +1888,11 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
                   </option>
                 ))}
               </select>
+            )}
+            {talkKey && (
+              <button type="button" className="hud-btn" onClick={() => setAdding({ path: "", repo: "" })} title="Add a project" aria-label="Add a project">
+                ＋
+              </button>
             )}
             <button type="button" className="hud-btn" onClick={toggleMute} aria-label={muted ? "Turn sound on" : "Mute"}>
               {muted ? "🔇" : "🔊"}

@@ -13,12 +13,13 @@ export function toTalk(from: string, text: unknown, now: number, id: string): Ta
   return { id, from, text: clean, ts: now };
 }
 
-async function redis(commands: (string | number)[][]) {
+export async function redis(commands: (string | number)[][]) {
   const res = await fetch(`${process.env.KV_REST_API_URL}/pipeline`, {
     method: "POST",
     headers: { Authorization: `Bearer ${process.env.KV_REST_API_TOKEN}` },
     body: JSON.stringify(commands),
     cache: "no-store",
+    signal: AbortSignal.timeout(3000), // the board reads this on every poll, a hung Redis must not stall it
   });
   if (!res.ok) throw new Error(`Redis: HTTP ${res.status}`);
   const out = (await res.json()) as { result?: unknown; error?: string }[];
