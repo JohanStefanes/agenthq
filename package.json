@@ -1,5 +1,5 @@
 {
-  "name": "agent-dashboard",
+  "name": "agent-hq",
   "private": true,
   "scripts": {
     "dev": "next dev",
