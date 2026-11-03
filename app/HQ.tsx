@@ -41,29 +41,29 @@ type RoomId = Hero["activity"];
 // Positions are % of the world; the main roads start from the town square.
 const PLACES: Record<RoomId, { name: string; icon: string; landmark: string; at: Point; ground: string; props: string[]; blurb: string }> = {
   planning: { name: "NEW TASK", icon: "🗺️", landmark: "⛲", at: { left: 50, top: 47 }, ground: "#8d877a", props: ["🗺️", "🪧"], blurb: "planning and picking up new tasks" },
-  building: { name: "BUILDING", icon: "🔨", landmark: "🏗️", at: { left: 20, top: 22 }, ground: "#7a6a4f", props: ["🪵", "🧱"], blurb: "building and improving features" },
+  building: { name: "BUILDING", icon: "🔨", landmark: "🏗️", at: { left: 29, top: 20 }, ground: "#7a6a4f", props: ["🪵", "🧱"], blurb: "building and improving features" },
   fixing: { name: "FIXING BUGS", icon: "🔧", landmark: "🏚️", at: { left: 47, top: 14 }, ground: "#6e5a4c", props: ["🧰", "🐛"], blurb: "fixing bugs and failing checks" },
-  reviewing: { name: "REVIEWING PRS", icon: "🔍", landmark: "🗼", at: { left: 77, top: 19 }, ground: "#4f6b6b", props: ["🔬", "📚"], blurb: "checking PRs" },
-  shipping: { name: "MERGING", icon: "🚀", landmark: "🚀", at: { left: 83, top: 58 }, ground: "#a08f62", props: ["📦", "⚓"], blurb: "merging PRs" },
-  waiting: { name: "WAITING", icon: "⏳", landmark: "🚏", at: { left: 27, top: 51 }, ground: "#6f7a5a", props: ["🪑", "📰"], blurb: "waiting for a review or an unblock" },
-  testing: { name: "TEST LAB", icon: "🧪", landmark: "🧪", at: { left: 61, top: 20 }, ground: "#55707a", props: ["🧫", "📋"], blurb: "running tests and CI" },
-  research: { name: "OBSERVATORY", icon: "🔭", landmark: "🔭", at: { left: 11, top: 13 }, ground: "#5a5f7a", props: ["🌠", "🗒️"], blurb: "researching and investigating" },
-  docs: { name: "LIBRARY", icon: "📚", landmark: "📚", at: { left: 12, top: 38 }, ground: "#7a5f55", props: ["📜", "🖋️"], blurb: "writing docs and notes" },
+  reviewing: { name: "REVIEWING PRS", icon: "🔍", landmark: "🗼", at: { left: 81, top: 16 }, ground: "#4f6b6b", props: ["🔬", "📚"], blurb: "checking PRs" },
+  shipping: { name: "MERGING", icon: "🚀", landmark: "🚀", at: { left: 84, top: 58 }, ground: "#a08f62", props: ["📦", "⚓"], blurb: "merging PRs" },
+  waiting: { name: "WAITING", icon: "⏳", landmark: "🚏", at: { left: 30, top: 47 }, ground: "#6f7a5a", props: ["🪑", "📰"], blurb: "waiting for a review or an unblock" },
+  testing: { name: "TEST LAB", icon: "🧪", landmark: "🧪", at: { left: 64, top: 18 }, ground: "#55707a", props: ["🧫", "📋"], blurb: "running tests and CI" },
+  research: { name: "OBSERVATORY", icon: "🔭", landmark: "🔭", at: { left: 11, top: 16 }, ground: "#5a5f7a", props: ["🌠", "🗒️"], blurb: "researching and investigating" },
+  docs: { name: "LIBRARY", icon: "📚", landmark: "📚", at: { left: 11, top: 39 }, ground: "#7a5f55", props: ["📜", "🖋️"], blurb: "writing docs and notes" },
   deploying: { name: "LAUNCH PAD", icon: "🛰️", landmark: "🛰️", at: { left: 86, top: 80 }, ground: "#7d7d7d", props: ["📡"], blurb: "deploying and releasing" },
-  security: { name: "SECURITY FORT", icon: "🛡️", landmark: "🏰", at: { left: 79, top: 38 }, ground: "#6b6b75", props: ["🛡️", "🔒"], blurb: "auditing security" },
-  design: { name: "ART STUDIO", icon: "🎨", landmark: "🎨", at: { left: 12, top: 62 }, ground: "#8a6b7d", props: ["🖌️", "🖼️"], blurb: "working on design and UI" },
+  security: { name: "SECURITY FORT", icon: "🛡️", landmark: "🏰", at: { left: 84, top: 37 }, ground: "#6b6b75", props: ["🛡️", "🔒"], blurb: "auditing security" },
+  design: { name: "ART STUDIO", icon: "🎨", landmark: "🎨", at: { left: 11, top: 62 }, ground: "#8a6b7d", props: ["🖌️", "🖼️"], blurb: "working on design and UI" },
   meeting: { name: "TOWN HALL", icon: "🏛️", landmark: "🏛️", at: { left: 71, top: 68 }, ground: "#8d7f6a", props: ["🗣️", "🪑"], blurb: "coordinating with the team" },
   resting: { name: "IDLE", icon: "🔥", landmark: "🔥", at: { left: 17, top: 79 }, ground: "#5f7f4f", props: [], blurb: "idle for 15+ minutes" },
-  retired: { name: "GRAVEYARD", icon: "🪦", landmark: "⛪", at: { left: 64, top: 82 }, ground: "#5d6b4f", props: ["🕯️", "🥀"], blurb: "retired: their session ended over 2 hours ago" },
+  retired: { name: "GRAVEYARD", icon: "🪦", landmark: "⛪", at: { left: 60, top: 80 }, ground: "#5d6b4f", props: ["🕯️", "🥀"], blurb: "retired: their session ended over 2 hours ago" },
 };
 // Place ids in drawing order; the town square (planning) is the hub every road starts from.
 const ROOM_IDS = Object.keys(PLACES) as RoomId[];
 const HUB = PLACES.planning.at;
-const BOARD = { left: 66.5, top: 44 };
+const BOARD = { left: 67, top: 44 };
 // The PR board, centered on BOARD and kept the same shape on any screen.
 const boardRect = () => {
-  const width = 11 * (DESIGN / RATIO);
-  return { left: BOARD.left - width / 2, top: 33, width, height: 22 };
+  const width = 10 * (DESIGN / RATIO);
+  return { left: BOARD.left - width / 2, top: 36.5, width, height: 15 };
 };
 const LAKE = { left: 36, top: 83 };
 const SEA = 92; // everything right of this is water
@@ -110,18 +110,17 @@ const PEOPLE = 1000;
 // Every road has its own character: how far it bends, how much it winds, how wide it is.
 // Main roads run from the town square; narrow footpaths link neighbouring places.
 // Cobbled roads are paved; where any road meets water it becomes a wooden deck (the lake bridge, the harbour pier).
-type Road = { from: Point; to: Point; bend: number; wiggle: number; waves: number; w: number; cobbled?: boolean; fence?: [number, number] };
+type Road = { from: Point; to: Point; bend: number; wiggle: number; waves: number; w: number; cobbled?: boolean; };
 const P = (id: RoomId) => PLACES[id].at;
 const ROADS: Road[] = [
-  { from: HUB, to: P("building"), bend: 0.22, wiggle: 1.6, waves: 2.5, w: 1, fence: [0.35, 0.7] },
+  { from: HUB, to: P("building"), bend: 0.22, wiggle: 1.6, waves: 2.5, w: 1 },
   { from: HUB, to: P("fixing"), bend: -0.08, wiggle: 0.7, waves: 1.5, w: 0.85 },
   { from: HUB, to: P("reviewing"), bend: 0.2, wiggle: 1.1, waves: 2, w: 1 },
   { from: HUB, to: P("shipping"), bend: -0.16, wiggle: 0.5, waves: 1, w: 1.25, cobbled: true }, // the main road down to the harbour
   { from: HUB, to: P("waiting"), bend: 0.12, wiggle: 1.3, waves: 3, w: 0.8 },
   { from: HUB, to: P("resting"), bend: -0.24, wiggle: 1.1, waves: 2, w: 0.9 },
-  { from: HUB, to: P("retired"), bend: 0.14, wiggle: 1.8, waves: 2.5, w: 0.8, fence: [0.3, 0.6] },
+  { from: HUB, to: P("retired"), bend: 0.14, wiggle: 1.8, waves: 2.5, w: 0.8 },
   { from: HUB, to: P("meeting"), bend: -0.1, wiggle: 0.8, waves: 2, w: 0.8 },
-  { from: P("building"), to: P("fixing"), bend: -0.2, wiggle: 1.2, waves: 3, w: 0.5 },
   { from: P("building"), to: P("research"), bend: -0.12, wiggle: 0.8, waves: 2, w: 0.5 },
   { from: P("fixing"), to: P("testing"), bend: -0.14, wiggle: 0.7, waves: 2, w: 0.5 },
   { from: P("testing"), to: P("reviewing"), bend: -0.14, wiggle: 0.7, waves: 2, w: 0.5 },
@@ -134,13 +133,9 @@ const ROADS: Road[] = [
   { from: P("docs"), to: P("waiting"), bend: 0.12, wiggle: 0.7, waves: 2, w: 0.5 },
   { from: P("waiting"), to: P("design"), bend: 0.12, wiggle: 0.7, waves: 2, w: 0.5 },
   { from: P("design"), to: P("resting"), bend: 0.1, wiggle: 0.6, waves: 2, w: 0.5 },
-  { from: P("waiting"), to: P("resting"), bend: 0.25, wiggle: 0.8, waves: 2, w: 0.55 },
   { from: P("resting"), to: P("retired"), bend: 0.03, wiggle: 0.3, waves: 2, w: 0.55 }, // over the lake on a bridge
   { from: P("shipping"), to: { left: 98.5, top: 60 }, bend: 0, wiggle: 0, waves: 0, w: 0.6 }, // the pier
 ];
-// Signposts where footpaths leave a place, and rocks, bushes and logs along the way.
-const FOOTPATHS = ROADS.filter((r) => r.from !== HUB && r.w < 0.7);
-const ROADSIDE = ["🪨", "🌿", "🪵", "🌿"];
 // A point a fraction t along a road: a curve, plus a meander that fades out at both ends so it meets places cleanly.
 function along({ from, to, bend, wiggle, waves }: Road, t: number): Point {
   const dx = to.left - from.left;
@@ -156,21 +151,6 @@ function along({ from, to, bend, wiggle, waves }: Road, t: number): Point {
     top: u * u * from.top + 2 * u * t * mid.top + t * t * to.top + py * sway,
   };
 }
-// Which way is sideways from a road at t, as a unit step in h (so it is the same distance on any screen shape).
-function across(r: Road, t: number) {
-  const a = along(r, Math.max(0, t - 0.01));
-  const b = along(r, Math.min(1, t + 0.01));
-  const dx = (b.left - a.left) * RATIO;
-  const dy = b.top - a.top;
-  const len = Math.hypot(dx, dy) || 1;
-  return { left: -dy / len, top: dx / len };
-}
-// A point beside a road: `h` of map height off its middle, on side +1 or -1.
-const beside = (r: Road, t: number, side: number, h: number) => {
-  const p = along(r, t);
-  const n = across(r, t);
-  return { left: p.left + (n.left * side * h) / RATIO, top: p.top + n.top * side * h };
-};
 // Trees keep further off the wide roads than the footpaths.
 const onRoad = (p: Point) => ROADS.some((r) => Array.from({ length: 25 }, (_, i) => i / 24).some((t) => dist(p, along(r, t)) < 2.8 + 2.8 * r.w));
 
@@ -178,27 +158,14 @@ const onRoad = (p: Point) => ROADS.some((r) => Array.from({ length: 25 }, (_, i)
 function makeTrees() {
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const kinds = ["🌲", "🌳", "🌲", "🌳", "🌲", "🌼", "🪨", "🌷", "🍄"];
+  const kinds = ["🌲", "🌳", "🌲", "🌳", "🌲", "🌼"];
   const out: (Point & { icon: string })[] = [];
   const b = boardRect();
-  const clear = (p: Point) =>
-    p.left < SEA - 2 && dist(p, LAKE) > 15 && !ROOM_IDS.some((id) => dist(p, PLACES[id].at) < 13) &&
-    !(p.left > b.left - 2 && p.left < b.left + b.width + 2 && p.top > b.top - 3 && p.top < b.top + b.height + 4);
-  FOOTPATHS.forEach((r) => {
-    const sign = beside(r, 0.24, 1, 2.6 + 2.4 * r.w);
-    if (clear(sign)) out.push({ ...sign, icon: "🪧" });
-  });
-  ROADS.forEach((r, i) =>
-    [0.32, 0.56, 0.8].forEach((t, k) => {
-      const p = beside(r, t, (i + k) % 2 ? 1 : -1, 2.6 + 2.6 * r.w);
-      if (clear(p)) out.push({ ...p, icon: ROADSIDE[(i + k) % ROADSIDE.length] });
-    }),
-  );
-  for (let i = 0; i < 400 && out.length < 150; i++) {
+  for (let i = 0; i < 400 && out.length < 60; i++) {
     const p = { left: 1 + rnd() * 98, top: 3 + rnd() * 96 };
     const icon = kinds[Math.floor(rnd() * kinds.length)];
     if (p.left > SEA - 1 || dist(p, LAKE) < 16 || onRoad(p)) continue;
-    if (ROOM_IDS.some((id) => dist(p, PLACES[id].at) < 21)) continue;
+    if (ROOM_IDS.some((id) => dist(p, PLACES[id].at) < 15)) continue;
     if (p.left > b.left - 3 && p.left < b.left + b.width + 3 && p.top > b.top - 4 && p.top < b.top + b.height + 6) continue;
     out.push({ ...p, icon });
   }
@@ -319,26 +286,11 @@ function paintGround() {
         else if (place) rgb = hex(PLACES[place].ground).map((v) => v + n * 3 + Math.round((fine - 0.5) * 16));
         else {
           const tone = Math.max(0, Math.min(GRASS.length - 1, Math.floor((0.8 * broad + 0.2 * fine) * GRASS.length + grain)));
-          rgb = noise % 89 === 0 ? FLOWER[noise % FLOWER.length] : noise % 19 === 0 ? GRASS[Math.max(0, tone - 1)] : GRASS[tone]; // blades and wildflowers
+          rgb = noise % 397 === 0 ? FLOWER[noise % FLOWER.length] : noise % 19 === 0 ? GRASS[Math.max(0, tone - 1)] : GRASS[tone]; // blades and wildflowers
         }
       }
       img.data.set([...rgb, 255], (y * GW + x) * 4);
     }
-  // Wooden fences along stretches of some roads: a rail with a post every few pixels, on both sides.
-  const put = (p: Point, rgb: number[]) => {
-    const x = Math.floor((p.left / 100) * GW);
-    const y = Math.floor((p.top / 100) * GH);
-    if (x >= 0 && x < GW && y >= 0 && y < GH) img.data.set([...rgb, 255], (y * GW + x) * 4);
-  };
-  for (const r of ROADS) {
-    if (!r.fence) continue;
-    for (const side of [-1, 1])
-      for (let i = 0, t = r.fence[0]; t <= r.fence[1]; t += 0.002, i++) {
-        const p = beside(r, t, side, 2.5 * r.w);
-        put(p, [176, 132, 80]);
-        if (i % 10 === 0) put({ left: p.left, top: p.top - 100 / GH }, [72, 48, 26]); // post
-      }
-  }
   painted.set(GW, img);
   return img;
 }
@@ -1356,12 +1308,6 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     walkTo.current = { left: ((e.clientX - r.left) / r.width) * 100, top: ((e.clientY - r.top) / r.height) * 100 };
   };
 
-  const hint = playing
-    ? near && !dialog
-      ? `[E] ${near.label}`
-      : "WASD / arrows or click to walk · Shift sprint · E interact · 1-9 follow"
-    : "Click an agent to see what it's doing · 1-9 follow an agent";
-
   return (
     <main className="game">
       <div className={launching ? "stage shake" : "stage"} ref={stage} aria-label="World map" onPointerDown={clickMap}>
@@ -1410,12 +1356,14 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
                   style={at(signAt(id))}
                   onClick={() => talkTo(`room:${id}`)}
                 >
-                  {p.icon} {p.name} <i>{inRoom(id).length}</i>
+                  {p.icon} {p.name} {inRoom(id).length > 0 && <i>{inRoom(id).length}</i>}
                 </button>
-                <span className={lit ? "lamp lit" : "lamp"} style={at(off(p.at, 9, -7), { zIndex: lit ? 1992 : depth(p.at) })}>
-                  <Px e="🏮" />
-                </span>
-                {p.props.map((icon, i) => {
+                {lit && (
+                  <span className="lamp lit" style={at(off(p.at, 9, -7), { zIndex: 1992 })}>
+                    <Px e="🏮" />
+                  </span>
+                )}
+                {inRoom(id).length > 0 && p.props.map((icon, i) => {
                   const q = off(p.at, i ? 12 : -12, -2);
                   return (
                     <span key={icon} className="prop deco" style={at(q, { zIndex: depth(q) })}>
@@ -1442,14 +1390,13 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
             className={near?.id === "board" ? "board glow" : "board"}
             style={{ left: `${board.left}%`, top: `${board.top}%`, width: `${board.width}%`, height: `${board.height}%`, zIndex: depth({ left: 0, top: board.top + board.height }) }}
           >
-            <span className="sign">📌 OPEN PRS</span>
+            <span className="sign">📌 OPEN PRS {waiting.length > 0 && <i>{waiting.length}</i>}</span>
             <div className="pins">
               {state.quests === null && <p className="board-empty">Board unreadable: {state.questError}</p>}
               {state.quests && waiting.length === 0 && <p className="board-empty">All PRs taken 🎉</p>}
               {waiting.map((q, i) => (
                 <a key={q.number} className="pin" href={q.url} target="_blank" rel="noreferrer" style={{ rotate: `${(i % 3) - 1}deg` }}>
                   <b>#{q.number}</b> {q.title}
-                  <small>needs an agent · {ago(q.updated, now)}</small>
                 </a>
               ))}
             </div>
@@ -1552,6 +1499,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
                 h.active ? "working" : h.activity,
                 h.activity === "resting" && !walking(h) && idleKind(h),
                 h.stale && "stale",
+                shown(h.activity).length > 2 && "crowd",
                 near?.id === `hero:${h.name}` && "glow",
                 h.name === crown && "crowned",
                 facesLeft(h) && "face-left",
@@ -1608,13 +1556,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
                   <Px e="🏮" />
                 </span>
               )}
-              {h.active ? (
-                <span className="bits" aria-hidden>
-                  <i>1</i>
-                  <i>0</i>
-                  <i>{"{"}</i>
-                </span>
-              ) : h.activity === "resting" ? (
+              {!h.active && h.activity === "resting" ? (
                 <>
                   <span className="zz" aria-hidden>
                     <Px e="💤" />
@@ -1780,7 +1722,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
             <button type="button" className="watch" onClick={() => choose("watch")}>
               just watch 👀
             </button>
-            <small>Walk with WASD / arrows or click · Shift to sprint · E to talk to agents</small>
+            <small>Walk with WASD / arrows or click · Shift to sprint · E to talk to agents · 1-9 to follow one</small>
           </div>
         )}
 
@@ -1807,10 +1749,11 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
 
       <footer className={bigChat ? "dock big" : "dock"}>
         <section className="pane brand">
-          <span className="logo">AGENT HQ</span>
-          <span className={online ? "live" : "live off"}>
-            {online ? "● LIVE" : "⚠ OFFLINE"} · {night === "day" ? "☀️" : "🌙"}{" "}
-            {clock !== null && new Date(clock).toLocaleTimeString([], { hour12: false })}
+          <span className="brand-top">
+            <span className="logo">AGENT HQ</span>
+            <span className={online ? "live" : "live off"}>
+              {online ? "● LIVE" : "⚠ OFFLINE"} {clock !== null && new Date(clock).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}
+            </span>
           </span>
           <span className="summary">
             ⚡ {working} working · 💤 {resting} idle ·{" "}
@@ -1842,8 +1785,8 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
           )}
           <span className="teams">
             {teams.map((t) => (
-              <span key={t.o} className="team" style={tint(t.o)} title={t.all.map((h) => h.name).join(", ")}>
-                <Own o={t.o} /> {t.all.length} agents · {t.on} working
+              <span key={t.o} className="team" style={tint(t.o)} title={`${t.on} of ${t.all.length} working: ${t.all.map((h) => h.name).join(", ")}`}>
+                <Own o={t.o} /> {t.on}/{t.all.length}
               </span>
             ))}
           </span>
@@ -1886,7 +1829,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
               </button>
             )}
           </span>
-          <span className={near && !dialog && playing ? "hint on" : "hint"}>{hint}</span>
+          {near && !dialog && playing && <span className="hint">[E] {near.label}</span>}
         </section>
 
         <section className="pane">
@@ -1953,7 +1896,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
                     <button type="button" className="who" disabled={!hero} onClick={() => hero && talkTo(`hero:${hero.name}`)}>
                       <Own o={c.owner} /> <Px e={c.avatar} /> {c.sender}
                     </button>
-                    {c.to.length > 0 && <span className="to">→ {c.to.join(", ")}</span>}
+                    {c.to.length > 0 && <span className="to" title={c.to.join(", ")}>→ {c.to.length > 2 ? `${c.to.length} agents` : c.to.join(", ")}</span>}
                   </div>
                   <button type="button" className="subject" onClick={() => setOpenMsg(open ? null : c.id)} aria-expanded={open}>
                     {open ? "▾" : "▸"} {c.text}
@@ -2016,12 +1959,10 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
                     {q.conflict && <span className="chip bad">⚠ conflict</span>}
                     {q.ci === "pass" && q.review === "approved" && !q.conflict && !q.draft && <span className="chip ready">🚀 ready to merge</span>}
                   </span>
-                  {hero ? (
+                  {hero && (
                     <button type="button" className="who" onClick={() => talkTo(`hero:${hero.name}`)}>
                       ⚔️ <Own o={hero.owner} /> <Px e={hero.avatar} /> {hero.name}
                     </button>
-                  ) : (
-                    <span className="free">waiting for an agent</span>
                   )}
                 </li>
               );

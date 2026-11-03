@@ -32,7 +32,7 @@ a { color: inherit; }
 html, body { height: 100%; overflow: hidden; }
 /* Full screen: the map takes everything except the dock, which is built into the bottom edge */
 .game { height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
-h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-monospace, monospace; }
+h1, h2, .logo, .sign, .tag, .stat { font-family: var(--font-title), ui-monospace, monospace; }
 
 
 /* World: the stage is the camera, the world inside it is Z screens big and scrolls under it */
@@ -51,13 +51,17 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .tree { position: absolute; translate: -50% -85%; font-size: 6.4cqmin; line-height: 1; pointer-events: none; filter: drop-shadow(0.64cqmin 0.64cqmin 0 #0006); }
 .tree.small { font-size: 3.04cqmin; translate: -50% -50%; filter: none; }
 .tree.float { animation: bob 3s ease-in-out infinite; z-index: 1; }
-.landmark { position: absolute; translate: -50% -60%; font-size: 12cqmin; line-height: 1; pointer-events: none; filter: drop-shadow(0.8cqmin 0.8cqmin 0 #0007); }
-.place.empty .landmark { filter: brightness(.75) saturate(.6) drop-shadow(0.8cqmin 0.8cqmin 0 #0007); }
-.world .sign { z-index: 2000; cursor: pointer; font-weight: 400; line-height: 1.2; font-size: 1.76cqmin; translate: -50% -50%; }
+.landmark { position: absolute; translate: -50% -60%; font-size: 9.5cqmin; line-height: 1; pointer-events: none; filter: drop-shadow(0.8cqmin 0.8cqmin 0 #0007); }
+.place.empty .landmark { filter: brightness(.85) saturate(.75) drop-shadow(0.8cqmin 0.8cqmin 0 #0007); }
+.world .sign { z-index: 2000; cursor: pointer; font-weight: 400; line-height: 1.2; font-size: 1.2cqmin; padding: 0.6cqmin 0.9cqmin; border: 0; background: #000; translate: -50% -50%; }
+/* Quiet until someone is there; the count only shows when it isn't zero */
+.place.empty .sign { background: #0b0a1499; color: #ffffffc4; }
+.place.empty .sign:hover, .place.empty .sign.glow { background: #000; color: #fff; }
+.sign i { margin-left: 0.3em; padding: 0 0.45em; background: #ffd75e; color: #000; font-style: normal; }
 .board .sign { translate: -50% -40%; }
 .board {
-  position: absolute; padding: 3.84cqmin 1.28cqmin 1.28cqmin;
-  border: 0.64cqmin solid #4a2f17; box-shadow: 0.96cqmin 0.96cqmin 0 #0006;
+  position: absolute; padding: 2.4cqmin 1cqmin 1cqmin;
+  border: 0.48cqmin solid #4a2f17; box-shadow: 0.96cqmin 0.96cqmin 0 #0006;
   background: var(--cork) radial-gradient(#00000022 1px, transparent 1px) 0 0 / 1.6cqmin 1.6cqmin;
 }
 .sign {
@@ -70,13 +74,11 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 
 .pins { display: flex; flex-wrap: wrap; gap: 1.28cqmin; align-content: flex-start; height: 100%; overflow: hidden; }
 .pin {
-  position: relative; display: flex; flex-direction: column; gap: 0.32cqmin;
-  width: 100%; padding: 1.12cqmin 1.28cqmin;
+  position: relative; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+  width: 100%; padding: 0.8cqmin 1cqmin;
   background: var(--paper); color: var(--paper-text); text-decoration: none;
-  font-size: 1.84cqmin; box-shadow: 0.48cqmin 0.48cqmin 0 #0006;
+  font-size: 1.7cqmin; line-height: 1.1; box-shadow: 0.48cqmin 0.48cqmin 0 #0006;
 }
-.pin::before { content: "📌"; position: absolute; top: -1.44cqmin; left: 50%; translate: -50% 0; font-size: 2.08cqmin; }
-.pin small { font-size: 1.76cqmin; opacity: .7; }
 .pin:hover { rotate: 0deg !important; scale: 1.03; }
 .board-empty { margin: 0; font-size: 2.56cqmin; color: var(--paper); text-shadow: 0.32cqmin 0.32cqmin 0 #000; text-align: center; width: 100%; padding-top: 6.4cqmin; }
 
@@ -93,6 +95,8 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
   background: #000c; border: 0.32cqmin solid var(--owner); color: #fff;
 }
 .tag i { font-style: normal; color: var(--owner); }
+/* A name in its team's color is enough at rest; owner, level, key and place show on hover */
+.hero:not(:hover, :focus-visible, .glow) :is(.tag .own, .tag .key, .tag .lv, .badge) { display: none; }
 .sprite { font-size: 6.08cqmin; line-height: 1; filter: drop-shadow(0.56cqmin 0.56cqmin 0 #0009); }
 .working .sprite { animation: type-bob 0.5s steps(2) infinite; }
 .resting .sprite { animation: wander 6s steps(10) infinite alternate; }
@@ -100,10 +104,6 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .retired .sprite { filter: grayscale(1) sepia(.4) drop-shadow(0.56cqmin 0.56cqmin 0 #0009); animation: none; }
 .retired .tag { border-color: #b8a46a; color: #e8dcb5; }
 .retired .tag i { color: #b8a46a; }
-.bits { position: absolute; right: -3.2cqmin; top: 3.84cqmin; font-size: 1.92cqmin; color: var(--code); font-family: var(--font-title); }
-.bits i { position: absolute; font-style: normal; opacity: 0; animation: bit 1.8s linear infinite; }
-.bits i:nth-child(2) { animation-delay: .6s; left: 1.28cqmin; }
-.bits i:nth-child(3) { animation-delay: 1.2s; left: -0.96cqmin; }
 .zz { position: absolute; right: -1.92cqmin; top: 2.24cqmin; font-family: var(--font-title); font-size: 2.08cqmin; color: #fff; animation: float 2.4s ease-in-out infinite; }
 .speech {
   position: absolute; bottom: calc(100% + 1.28cqmin); left: 50%; translate: -50% 0;
@@ -115,7 +115,7 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 }
 .hero:hover .speech, .hero:focus-visible .speech, .hero.glow .speech { display: -webkit-box; }
 /* Working agents always carry a one-line bubble of their latest message; hover shows two lines */
-.hero.working:not(:has(.ask)) .speech { display: -webkit-box; -webkit-line-clamp: 1; width: 17cqmin; font-size: 1.5cqmin; opacity: .92; }
+.hero.working:not(.crowd):not(:has(.ask)) .speech { display: -webkit-box; -webkit-line-clamp: 1; width: 17cqmin; font-size: 1.5cqmin; opacity: .92; }
 .hero.working:hover .speech, .hero.working.glow .speech { -webkit-line-clamp: 2; width: 22.4cqmin; font-size: 2cqmin; opacity: 1; }
 .badge {
   position: absolute; left: -1.92cqmin; top: 3.2cqmin; font-size: 2.4cqmin;
@@ -132,7 +132,6 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 
 @keyframes type-bob { 50% { translate: 0 -0.48cqmin; } }
 @keyframes wander { from { translate: -2.56cqmin 0; } to { translate: 2.56cqmin 0; } }
-@keyframes bit { 0% { translate: 0 0; opacity: 0; } 20% { opacity: 1; } 100% { translate: 0 -6.4cqmin; opacity: 0; } }
 @keyframes float { 0% { translate: 0 0; opacity: 0; } 30% { opacity: 1; } 100% { translate: 1.28cqmin -3.2cqmin; opacity: 0; } }
 @keyframes scroll { to { background-position: 0 -2.4cqmin; } }
 @keyframes blink { 50% { opacity: 0; } }
@@ -216,22 +215,23 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 /* Dock: one built-in strip of game panels along the bottom */
 .dock {
   display: grid; grid-template-columns: minmax(230px, 0.8fr) minmax(0, 1.6fr) minmax(0, 1.1fr);
-  height: clamp(150px, 24vh, 230px); gap: 0;
-  background: var(--panel); border-top: 4px solid #000; box-shadow: inset 0 3px 0 var(--panel-edge);
+  height: clamp(150px, 22vh, 210px); gap: 0;
+  background: var(--panel); border-top: 2px solid #000;
 }
-.pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 10px 14px; border-left: 3px solid var(--panel-edge); }
+.pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 10px 14px; border-left: 1px solid var(--panel-edge); }
 .pane:first-child { border-left: 0; }
 .pane h2 { font-size: 10px; margin: 0 0 8px; color: var(--muted); letter-spacing: 1px; }
 .brand { gap: 7px; }
-.logo { font-size: 15px; letter-spacing: 2px; text-shadow: 3px 3px 0 #000; }
-.live { font-family: var(--font-title); font-size: 10px; color: var(--good); }
+.brand-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.logo { font-size: 13px; letter-spacing: 1px; white-space: nowrap; }
+.live { font-size: 18px; color: var(--good); white-space: nowrap; }
 .live.off { color: var(--bad); animation: blink 1s steps(2) infinite; }
 .summary { color: var(--text); }
-.controls { display: flex; gap: 6px; flex-wrap: wrap; }
-.hud-btn { background: #000; border: 3px solid var(--panel-edge); color: inherit; font: inherit; font-size: 17px; padding: 1px 8px; cursor: pointer; }
+.controls { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; }
+.controls select { max-width: 150px; text-overflow: ellipsis; }
+.hud-btn { background: #0005; border: 1px solid var(--panel-edge); color: inherit; font: inherit; font-size: 17px; padding: 1px 8px; cursor: pointer; }
 .hud-btn:hover, .hud-btn:focus-visible { border-color: var(--text); outline: none; }
-.hint { margin-top: auto; color: var(--muted); font-size: 17px; line-height: 1.1; }
-.hint.on { color: #ffd75e; }
+.hint { color: #ffd75e; font-size: 17px; line-height: 1.1; }
 .chat, .quests { list-style: none; margin: 0; padding: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--panel-edge) transparent; }
 .quests a {
   display: flex; gap: 8px; align-items: baseline; width: 100%; min-width: 0; padding: 2px 4px;
@@ -239,7 +239,7 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 }
 .quests a:hover { background: #ffffff10; }
 /* Chat: every message, newest first; click a subject to read the whole message */
-.chat li { padding: 5px 4px; border-top: 2px dashed #ffffff14; }
+.chat li { padding: 5px 4px; border-top: 1px solid #ffffff14; }
 .chat li:first-child { border-top: 0; }
 .chat .line { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .chat .who { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
@@ -255,11 +255,10 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .time { flex: none; color: var(--muted); }
 .who { flex: none; color: var(--owner); }
 .msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.quests li { padding: 3px 0; border-top: 2px dashed var(--panel-edge); }
+.quests li { padding: 5px 0; border-top: 1px solid #ffffff14; }
 .quests li:first-child { border-top: 0; }
 .quests .who { background: none; border: 0; font: inherit; padding: 0 4px; cursor: pointer; }
 .quests .who:hover { text-decoration: underline; }
-.free { color: var(--muted); padding: 0 4px; }
 .none { color: var(--muted); }
 .pane .px { width: 0.9em; height: 0.9em; }
 @media (max-width: 760px) {
@@ -268,17 +267,15 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
   .pane { border-left: 0; border-top: 3px solid var(--panel-edge); }
   .pane:first-child { border-top: 0; }
   .brand { flex-direction: row; flex-wrap: wrap; align-items: center; }
-  .brand .hint { display: none; }
-  .chat, .quests { overflow: visible; }
+    .chat, .quests { overflow: visible; }
 }
 
 /* Owner chip: the team's color with its name, so every agent says whose it is */
 .own { display: inline-block; padding: 0 0.35em; background: var(--owner); color: #000; font-family: var(--font-title); font-weight: 400; font-size: 0.8em; line-height: 1.5; vertical-align: 0.05em; }
 .tag .own { font-size: 0.95em; margin-right: 0.15em; }
-.teams { display: flex; flex-direction: column; gap: 3px; }
+.teams { display: flex; flex-wrap: wrap; gap: 3px 10px; }
 .team { color: var(--text); }
 .pane .own { font-size: 9px; line-height: 15px; vertical-align: 2px; }
-.team .own { min-width: 52px; text-align: center; }
 
 /* Needs you: a bouncing "!" over the agent, like a quest giver */
 .ask {
@@ -298,7 +295,7 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 
 /* PR status chips and the files tab */
 .chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 4px 0; }
-.chip { font-size: 14px; padding: 0 5px; border: 2px solid var(--panel-edge); color: var(--muted); white-space: nowrap; }
+.chip { font-size: 14px; padding: 0 5px; border: 1px solid var(--panel-edge); color: var(--muted); white-space: nowrap; }
 .chip.good { border-color: var(--good); color: var(--good); }
 .chip.bad { border-color: var(--bad); color: var(--bad); }
 .chip.warn { border-color: #ffd75e; color: #ffd75e; margin-left: 6px; }
@@ -306,7 +303,7 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .tabs { justify-content: flex-start !important; }
 .tabs button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 0 2px 2px; color: var(--muted); font: inherit; cursor: pointer; }
 .tabs button[aria-pressed="true"] { color: var(--text); border-bottom-color: var(--text); }
-.tabs .hud-btn { margin-left: auto; padding: 0 6px; background: #000; border: 3px solid var(--panel-edge); color: var(--muted); }
+.tabs .hud-btn { margin-left: auto; padding: 0 6px; background: none; border: 1px solid var(--panel-edge); color: var(--muted); }
 /* Team chat */
 .talk-form { display: flex; gap: 6px; margin-bottom: 6px; flex-shrink: 0; }
 .talk-form input { flex: 1; min-width: 0; font: inherit; padding: 2px 8px; background: #000; color: #fff; border: 3px solid var(--panel-edge); }
@@ -345,7 +342,7 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 .weather.rain { background: rgba(25, 40, 80, .16); }
 /* Drops fall over the ground and trees but under people, name tags and signs */
 .rain-drops { z-index: 999; pointer-events: none; }
-.cloud { position: absolute; font-size: 9.6cqmin; line-height: 1; opacity: .85; animation: drift 27s linear infinite alternate; }
+.cloud { position: absolute; font-size: 9.6cqmin; line-height: 1; opacity: .3; animation: drift 27s linear infinite alternate; }
 .rain .cloud { filter: brightness(.55); }
 .sun { position: absolute; left: 3%; top: 4%; font-size: 9.6cqmin; line-height: 1; animation: glow 2s steps(2) infinite; }
 .rainbow { position: absolute; translate: -50% -50%; font-size: 16cqmin; line-height: 1; opacity: .9; animation: pop .6s steps(4); }
@@ -428,7 +425,7 @@ h1, h2, .logo, .sign, .tag, .stat, .live { font-family: var(--font-title), ui-mo
 /* Idle agents: sit by the fire, fish at the lake, or play the arcade */
 .hero.camp .sprite, .hero.fish .sprite, .hero.play .sprite { animation: none; }
 .hero.camp .sprite { scale: 1 .8; translate: 0 0.8cqmin; }
-.act { position: absolute; right: -2.4cqmin; top: 4.4cqmin; font-size: 2.6cqmin; line-height: 1; }
+.hero > .act { position: absolute; right: -2.4cqmin; top: 4.4cqmin; font-size: 2.6cqmin; line-height: 1; }
 .fish .act { transform-origin: 0 100%; animation: cast 2.4s steps(3) infinite alternate; }
 .play .act { right: auto; left: 50%; translate: -50% 0; top: 7.6cqmin; animation: type-bob .3s steps(2) infinite; }
 @keyframes cast { to { rotate: 25deg; } }
