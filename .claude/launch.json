@@ -6,6 +6,12 @@
       "runtimeExecutable": "sh",
       "runtimeArgs": ["-c", "AGENT_MAIL_URL=http://localhost:8765 npx next dev -p 3100"],
       "port": 3100
+    },
+    {
+      "name": "hq-invites",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": ["-c", "cd /Users/kollers/Documents/dev/Johan/agenthq-invites && AGENT_MAIL_URL=http://localhost:8765 npx next dev -p 3101"],
+      "port": 3101
     }
   ]
 }

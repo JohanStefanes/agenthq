@@ -5,7 +5,7 @@
 <dict>
   <key>Label</key><string>dev.agenthq.tunnel</string>
   <key>ProgramArguments</key>
-  <array><string>/Users/kollers/Documents/dev/agent-dashboard/scripts/tunnel.sh</string></array>
+  <array><string>/Users/kollers/Documents/dev/Johan/agenthq/scripts/tunnel.sh</string></array>
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key><string>/opt/homebrew/bin:/Users/kollers/.local/bin:/Users/kollers/.nvm/versions/node/v24.13.0/bin:/usr/bin:/bin</string>
