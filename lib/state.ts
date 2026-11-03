@@ -31,6 +31,7 @@ export type Hero = {
   lastActive: string;
   since: string;
   doing: string;
+  task: string; // what it registered to work on
   level: number;
   quests: number[];
   asks: string | null; // what it is asking a human for, if anything
@@ -127,6 +128,7 @@ export async function getState(garden: Project): Promise<HQState> {
         lastActive: a.last_active_ts,
         since: a.inception_ts,
         doing: sent[0] ? clean(sent[0].subject) : a.task_description,
+        task: a.task_description,
         level: 1 + sent.length,
         quests: (quests ?? []).filter((q) => q.hero === a.name).map((q) => q.number),
         asks: asking(a.name, messages, now),

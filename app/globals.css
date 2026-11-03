@@ -184,6 +184,29 @@ h1, h2, .logo, .sign, .tag, .stat { font-family: var(--font-title), ui-monospace
 .dialog-links a:hover { text-decoration: underline; }
 .dialog-body small { align-self: flex-end; font-size: 2.4cqmin; color: var(--muted); }
 
+/* Agent panel: everything about one agent, live, beside the map */
+.agent-panel {
+  position: absolute; top: 0; right: 0; bottom: 0; z-index: 24; width: min(400px, 100%);
+  display: flex; flex-direction: column; gap: 12px; padding: 12px;
+  overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; user-select: text; outline: none;
+  font-size: 17px; background: #0b0a14f7; border-left: 4px solid var(--owner); box-shadow: -4px 0 0 #000;
+}
+.agent-panel header { display: flex; gap: 12px; align-items: flex-start; }
+.agent-panel header > div { flex: 1; min-width: 0; }
+.agent-panel .portrait { font-size: 64px; padding: 6px; }
+.agent-panel h2 { margin: 0 0 4px; font-size: 14px; font-weight: 400; color: var(--owner); overflow-wrap: anywhere; }
+.agent-panel h3 { margin: 0 0 4px; font-family: var(--font-title); font-size: 11px; font-weight: 400; color: #ffd75e; }
+.agent-panel p { margin: 0; overflow-wrap: anywhere; }
+.agent-panel ul { margin: 0; padding: 0; list-style: none; overflow: visible; }
+.agent-panel .muted { color: var(--muted); }
+.agent-panel .files small { display: block; }
+.agent-panel .panel-alert { padding: 6px 8px; border: 2px solid #ffd75e; color: #ffd75e; }
+.panel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.panel-actions .hud-btn { color: var(--text); }
+.panel-actions .hud-btn[aria-pressed="true"] { border-color: #ffd75e; color: #ffd75e; }
+.stage:has(.agent-panel) .toasts { right: 416px; }
+@media (max-width: 760px) { .stage:has(.agent-panel) .toasts { right: 12px; } }
+
 /* Start screen */
 .start {
   position: absolute; inset: 0; z-index: 30;
@@ -247,7 +270,7 @@ h1, h2, .logo, .sign, .tag, .stat { font-family: var(--font-title), ui-monospace
 .chat .to { color: var(--muted); }
 .chat .subject { display: block; width: 100%; padding: 0 0 0 4px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .chat .subject:hover { color: #ffd75e; }
-.chat .body { margin: 4px 0 2px 16px; padding: 6px 10px; white-space: pre-wrap; overflow-wrap: anywhere; color: #d9d5e8; background: #0005; border-left: 3px solid var(--owner); }
+.chat .body { width: auto; height: auto; margin: 4px 0 2px 16px; padding: 6px 10px; white-space: pre-wrap; overflow-wrap: anywhere; color: #d9d5e8; background: #0005; border-left: 3px solid var(--owner); }
 .pane h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .hud-btn.small { font-family: var(--font-body); font-size: 15px; padding: 0 6px; color: var(--muted); }
 .dock.big { height: 62vh; }
@@ -325,7 +348,6 @@ h1, h2, .logo, .sign, .tag, .stat { font-family: var(--font-title), ui-monospace
 .compose .err { margin: 0; color: var(--bad); }
 .compose .ok { margin: 0; color: var(--good); }
 .compose-buttons { display: flex; justify-content: flex-end; gap: 8px; }
-.dialog-body .hud-btn { align-self: flex-start; color: #ffd75e; }
 
 /* Replay bar along the bottom of the map */
 .replay {

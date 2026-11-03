@@ -7,9 +7,10 @@ import { repoFromGitConfig, type Garden } from "@/lib/gardens";
 import { sheet, type Look, type Tool } from "./sprite";
 import { champ, feeling, hat, season, weather, type Weather } from "@/lib/mood";
 import { OWNER, type Owner } from "@/lib/owner";
+import { feedOf, until } from "@/lib/panel";
 import { cleanName, type Player } from "@/lib/presence";
 import { setMuted, sfx, type Sound } from "@/lib/sfx";
-import type { HQState, Hero, Past } from "@/lib/state";
+import type { HQState, Hero, Past, Quest } from "@/lib/state";
 import { MAX_TEXT, type Talk } from "@/lib/talk";
 
 // Matches the server cache, so polling faster would only return the same data.
@@ -425,6 +426,20 @@ const at = (p: Point, extra?: CSSProperties) => ({ left: `${+p.left.toFixed(2)}%
 const tint = (o: Owner) => ({ "--owner": color(o) }) as CSSProperties;
 // Whose agent it is, as a small colored chip next to the name.
 const Own = ({ o }: { o: Owner }) => <b className="own">{o === "?" ? "?" : o.toUpperCase()}</b>;
+// A PR's state at a glance: draft, CI, review, conflicts.
+const Chips = ({ q }: { q: Quest }) => (
+  <span className="chips">
+    {q.draft && <span className="chip">draft</span>}
+    {q.ci === "pass" && <span className="chip good">✓ CI</span>}
+    {q.ci === "fail" && <span className="chip bad">✗ CI</span>}
+    {q.ci === "pending" && <span className="chip">… CI</span>}
+    {q.review === "approved" && <span className="chip good">✓ approved</span>}
+    {q.review === "changes" && <span className="chip bad">✎ changes</span>}
+    {q.review === "pending" && <span className="chip">needs review</span>}
+    {q.conflict && <span className="chip bad">⚠ conflict</span>}
+    {q.ci === "pass" && q.review === "approved" && !q.conflict && !q.draft && <span className="chip ready">🚀 ready to merge</span>}
+  </span>
+);
 // "just now", "5m ago", "2h ago".
 function ago(ts: string, now: number) {
   const s = Math.max(0, Math.round((now - Date.parse(ts)) / 1000));
@@ -461,7 +476,7 @@ function heroesAt(heroes: Hero[], past: Past[], t: number): Hero[] {
         active,
         activity: active ? activity(last?.subject ?? "", last?.excerpt ?? "") : idle < 2 * 3600_000 ? "resting" : "retired",
         lastActive: last?.ts ?? h.since,
-        doing: last?.subject ?? h.doing,
+        doing: last?.subject ?? h.task, // not h.doing: that is what it says now, later than the replay's time
         level: 1 + sent.length,
         quests: [],
         asks: null,
@@ -475,8 +490,8 @@ function heroesAt(heroes: Hero[], past: Past[], t: number): Hero[] {
 type Toast = { id: number; text: string; owner: Owner };
 // Something the player can walk up to and press E on.
 type Target = { id: string; at: Point; label: string };
-// The RPG text box: who speaks, the lines to type out, links, and the agent to message (if any).
-type Dialog = { portrait: string; name: string; owner: Owner; lines: string[]; links?: { href: string; text: string }[]; agent?: string };
+// The RPG text box for places and props: who speaks, the lines to type out, links.
+type Dialog = { portrait: string; name: string; owner: Owner; lines: string[]; links?: { href: string; text: string }[] };
 
 // The whole board: map, player, dialogs, dock. Polls /api/state and turns changes into events.
 // The part of the browser's folder picker this page uses; TypeScript's DOM types don't include it yet.
@@ -498,6 +513,9 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
   const [coffee, setCoffee] = useState(0);
   const [near, setNear] = useState<Target | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  // The agent whose panel is open. Only the name: the panel reads the latest state on every render.
+  const [panel, setPanel] = useState<string | null>(null);
+  const panelEl = useRef<HTMLElement>(null);
   const [line, setLine] = useState(0);
   const [typed, setTyped] = useState(0);
   const [ratio, setRatio] = useState(DESIGN);
@@ -640,19 +658,32 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      setDialog(null);
-      setCompose(null);
-      setAdding(null);
-      setFocus(null);
+      // One layer per press, top first: a form, then the panel, then the dialog and the camera.
+      if (document.querySelector(".compose")) {
+        setCompose(null);
+        setAdding(null);
+      } else if (document.querySelector(".agent-panel")) setPanel(null);
+      else {
+        setDialog(null);
+        setFocus(null);
+      }
     };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, []);
 
+  // The open panel takes keyboard focus, and hands it back to whatever opened it.
+  useEffect(() => {
+    if (!panel) return;
+    const opener = document.activeElement as HTMLElement | null;
+    panelEl.current?.focus({ preventScroll: true });
+    return () => opener?.focus({ preventScroll: true });
+  }, [panel]);
+
   // Number keys: 1-9 follow an agent with the camera, 0 zooms back out.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest("input, textarea, select, .compose") || !/^[0-9]$/.test(e.key)) return;
+      if ((e.target as HTMLElement).closest("input, textarea, select, .compose, .agent-panel") || !/^[0-9]$/.test(e.key)) return;
       setFocus(e.key === "0" ? null : (keyed.current[Number(e.key) - 1] ?? null));
     };
     window.addEventListener("keydown", key);
@@ -786,7 +817,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     const keys = new Set<string>();
     const MOVE = ["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d"];
     const down = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest("input, textarea, select, .compose")) return;
+      if ((e.target as HTMLElement).closest("input, textarea, select, .compose, .agent-panel")) return;
       const k = e.key.toLowerCase();
       if (k === "shift") keys.add(k);
       else if (MOVE.includes(k)) {
@@ -1143,39 +1174,16 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
 
   const say = (d: Dialog) => {
     sfx("blip");
+    setPanel(null);
     setDialog(d);
     setLine(0);
     setTyped(0);
   };
   const talkTo = (id: string) => {
     if (id.startsWith("hero:")) {
-      const h = heroes.find((x) => `hero:${x.name}` === id);
-      if (!h) return;
-      const quests = state.quests?.filter((q) => h.quests.includes(q.number)) ?? [];
-      say({
-        portrait: h.avatar,
-        name: `${h.name} · ${h.owner === "?" ? "owner unknown" : `${h.owner}'s agent`} · Lv${h.level}`,
-        owner: h.owner,
-        lines: [
-          ...(h.asks ? [`❗ I need you: ${h.asks}`] : []),
-          ...(h.name === crown ? ["👑 I've sent the most messages lately, so the crown is mine!"] : []),
-          ...(h.stale ? [`🕸️ I've gone quiet but still hold ${h.files.length} file${h.files.length > 1 ? "s" : ""}. Maybe my session died?`] : []),
-          ...(h.active
-          ? [
-              `Hey${me === h.owner ? " boss" : ""}! ${h.tool} here, ${h.owner}'s agent. I'm at ${PLACES[h.activity].name}, ${PLACES[h.activity].blurb}.`,
-              `Right now: ${h.doing}`,
-              quests.length
-                ? `I'm on quest ${quests.map((q) => `#${q.number}`).join(", ")}. Wish me luck!`
-                : "No quest on my desk. Point me at the quest board!",
-            ]
-          : h.activity === "retired"
-            ? [`🪦 Here lies ${h.name}, ${h.tool} agent. Served ${servedFull(h)}.`, `Last words: ${h.doing}`]
-            : [`On a break, ${IDLE_SAYS[idleKind(h)]}, since ${ago(h.lastActive, now)}.`, `Last thing on my mind: ${h.doing}`]),
-          ...(h.files.length ? [`🔒 My files: ${h.files.join(", ")}`] : []),
-        ],
-        agent: replaying ? undefined : h.name,
-        links: quests.map((q) => ({ href: q.url, text: `#${q.number} ${q.title}` })),
-      });
+      sfx("blip");
+      setDialog(null);
+      setPanel(id.slice(5));
     } else if (id.startsWith("room:")) {
       const room = id.slice(5) as RoomId;
       const here = inRoom(room);
@@ -1410,8 +1418,14 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     locks: state.locks.filter((l) => l.agent === agent),
   }));
 
+  // The agent whose panel is open, with what the panel lists. A replay has no PRs or locks, and no messages from after its time.
+  const inspected = heroes.find((h) => h.name === panel);
+  const inspectedQuests = state.quests?.filter((q) => inspected?.quests.includes(q.number)) ?? [];
+  const inspectedLocks = replaying ? [] : state.locks.filter((l) => l.agent === inspected?.name);
+  const inspectedFeed = inspected ? feedOf(state.chat, inspected.name, replaying ? replayAt : Infinity) : [];
+
   const clickMap = (e: PointerEvent<HTMLDivElement>) => {
-    if (!playing || dialog || (e.target as HTMLElement).closest("a, button")) return;
+    if (!playing || dialog || (e.target as HTMLElement).closest("a, button, .agent-panel")) return;
     // The world, not the stage: when the camera zooms, the world's box is what was clicked on.
     const r = (e.currentTarget.querySelector(".world") ?? e.currentTarget).getBoundingClientRect();
     walkTo.current = { left: ((e.clientX - r.left) / r.width) * 100, top: ((e.clientY - r.top) / r.height) * 100 };
@@ -1586,7 +1600,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
             <button
               key={h.name}
               type="button"
-              className={near?.id === `hero:${h.name}` ? "grave glow" : "grave"}
+              className={near?.id === `hero:${h.name}` || panel === h.name ? "grave glow" : "grave"}
               style={{ ...at(graveAt(i), { zIndex: depth(graveAt(i)) }), ...tint(h.owner) }}
               onClick={() => talkTo(`hero:${h.name}`)}
               title={`${h.name} · ${h.owner === "?" ? "owner unknown" : `${h.owner}'s agent`} · Lv${h.level} · ${servedFull(h)}`}
@@ -1609,7 +1623,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
                 h.activity === "resting" && !walking(h) && idleKind(h),
                 h.stale && "stale",
                 shown(h.activity).length > 2 && "crowd",
-                near?.id === `hero:${h.name}` && "glow",
+                (near?.id === `hero:${h.name}` || panel === h.name) && "glow",
                 h.name === crown && "crowned",
                 facesLeft(h) && "face-left",
                 meetOf(h.name) && "meeting talking",
@@ -1741,23 +1755,134 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
                   ))}
                 </span>
               ) : null}
-              {dialog.agent && typed >= text.length && line === dialog.lines.length - 1 && (
-                <button
-                  type="button"
-                  className="hud-btn small"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setCompose(dialog.agent ?? null);
-                    setSendState({ busy: false });
-                    setDialog(null);
-                  }}
-                >
-                  ✉️ Message {dialog.agent}
-                </button>
-              )}
               <small className="blink">{typed < text.length ? "…" : line < dialog.lines.length - 1 ? "▼ next" : "✕ close"}</small>
             </div>
           </div>
+        )}
+
+        {inspected && (
+          <aside key={inspected.name} ref={panelEl} tabIndex={-1} className="agent-panel" style={tint(inspected.owner)} aria-label={`Agent ${inspected.name}`}>
+            <header>
+              <span className="portrait">
+                {inspected.activity === "retired" ? <Px e="🪦" /> : <Body look={look(inspected)} fallback={inspected.avatar} mode={inspected.active ? "act" : "still"} />}
+              </span>
+              <div>
+                <h2>{inspected.name}{inspected.name === crown && " 👑"}</h2>
+                <p>
+                  <Own o={inspected.owner} /> Lv{inspected.level}
+                </p>
+                <p className="muted">
+                  {inspected.tool} · {inspected.model}
+                </p>
+              </div>
+              <button type="button" className="hud-btn small" onClick={() => setPanel(null)} aria-label="Close">
+                ✕
+              </button>
+            </header>
+            {inspected.asks && <p className="panel-alert">❗ Needs you: {inspected.asks}</p>}
+            {inspected.stale && <p className="panel-alert">🕸️ Quiet, but still holds {inspected.files.length} file{inspected.files.length > 1 ? "s" : ""}. Its session may have died.</p>}
+            <section>
+              <h3>
+                {PLACES[inspected.activity].icon} {PLACES[inspected.activity].name}
+              </h3>
+              <p>
+                {inspected.active
+                  ? PLACES[inspected.activity].blurb
+                  : inspected.activity === "retired"
+                    ? `Served ${servedFull(inspected)}`
+                    : (IDLE_SAYS[idleKind(inspected)] ?? PLACES.resting.blurb)}
+              </p>
+              <p className="muted">
+                Last seen {ago(inspected.lastActive, now)} · joined {day(inspected.since)} {time(inspected.since)}
+              </p>
+            </section>
+            {inspected.doing && (
+              <section>
+                <h3>LATEST</h3>
+                <p>{inspected.doing}</p>
+              </section>
+            )}
+            {inspected.task && inspected.task !== inspected.doing && (
+              <section>
+                <h3>TASK</h3>
+                <p>{inspected.task}</p>
+              </section>
+            )}
+            {!replaying && (
+              <div className="panel-actions">
+                <button
+                  type="button"
+                  className="hud-btn small"
+                  onClick={() => {
+                    setCompose(inspected.name);
+                    setSendState({ busy: false });
+                  }}
+                >
+                  ✉️ Message
+                </button>
+                {visible.includes(inspected) && (
+                  <button type="button" className="hud-btn small" aria-pressed={focus === inspected.name} onClick={() => setFocus(focus === inspected.name ? null : inspected.name)}>
+                    🎯 {focus === inspected.name ? "Stop following" : "Follow"}
+                  </button>
+                )}
+              </div>
+            )}
+            {inspectedQuests.length > 0 && (
+              <section>
+                <h3>PRS · {inspectedQuests.length}</h3>
+                <ul className="quests">
+                  {inspectedQuests.map((q) => (
+                    <li key={q.number}>
+                      <a href={q.url} target="_blank" rel="noreferrer" title={q.title}>
+                        <span className="time">#{q.number}</span>
+                        <span className="msg">{q.title}</span>
+                      </a>
+                      <Chips q={q} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {inspectedLocks.length > 0 && (
+              <section>
+                <h3>FILES · {inspectedLocks.length}</h3>
+                <ul className="quests files">
+                  {inspectedLocks.map((l) => (
+                    <li key={l.path}>
+                      <span className="path">{l.path}</span>
+                      <small className="muted">
+                        {l.reason && `${l.reason} · `}
+                        {until(l.expires, now)}
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            <section>
+              <h3>MESSAGES · {inspectedFeed.length}</h3>
+              <ul className="chat">
+                {inspectedFeed.length === 0 && <li className="none">No recent messages.</li>}
+                {inspectedFeed.map((c) => {
+                  const open = openMsg === c.id;
+                  return (
+                    <li key={c.id} style={tint(c.owner)} className={open ? "open" : ""}>
+                      <div className="line">
+                        <span className="time">{time(c.ts)}</span>
+                        <span className="to" title={c.sender === inspected.name ? c.to.join(", ") : c.sender}>
+                          {c.sender === inspected.name ? `→ ${c.to.length > 2 ? `${c.to.length} agents` : c.to.join(", ")}` : `← ${c.sender}`}
+                        </span>
+                      </div>
+                      <button type="button" className="subject" onClick={() => setOpenMsg(open ? null : c.id)} aria-expanded={open}>
+                        {open ? "▾" : "▸"} {c.text}
+                      </button>
+                      {open && <p className="body">{c.body || "🔒 Unlock the team chat with the HQ password to read this."}</p>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          </aside>
         )}
 
         {compose && (
@@ -2023,7 +2148,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
           ) : (
           <ul className="chat">
             {state.chat.map((c) => {
-              const hero = visible.find((h) => h.name === c.sender);
+              const hero = heroes.find((h) => h.name === c.sender);
               const open = openMsg === c.id;
               return (
                 <li key={c.id} style={tint(c.owner)} className={open ? "open" : ""}>
@@ -2084,17 +2209,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
                     <span className="time">#{q.number}</span>
                     <span className="msg">{q.title}</span>
                   </a>
-                  <span className="chips">
-                    {q.draft && <span className="chip">draft</span>}
-                    {q.ci === "pass" && <span className="chip good">✓ CI</span>}
-                    {q.ci === "fail" && <span className="chip bad">✗ CI</span>}
-                    {q.ci === "pending" && <span className="chip">… CI</span>}
-                    {q.review === "approved" && <span className="chip good">✓ approved</span>}
-                    {q.review === "changes" && <span className="chip bad">✎ changes</span>}
-                    {q.review === "pending" && <span className="chip">needs review</span>}
-                    {q.conflict && <span className="chip bad">⚠ conflict</span>}
-                    {q.ci === "pass" && q.review === "approved" && !q.conflict && !q.draft && <span className="chip ready">🚀 ready to merge</span>}
-                  </span>
+                  <Chips q={q} />
                   {hero && (
                     <button type="button" className="who" onClick={() => talkTo(`hero:${hero.name}`)}>
                       ⚔️ <Own o={hero.owner} /> <Px e={hero.avatar} /> {hero.name}
