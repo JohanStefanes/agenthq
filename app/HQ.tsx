@@ -15,6 +15,8 @@ import { MAX_TEXT, type Talk } from "@/lib/talk";
 const POLL_MS = 15_000;
 // The team chat's Redis plan counts every call, and two people don't need faster than this.
 const TALK_POLL_MS = 10_000;
+// Agent Mail never forgets an agent: one silent this long leaves the map, and comes back if it gets active again.
+const GONE_MS = 24 * 60 * 60 * 1000;
 // Shown while Agent Mail can't be reached: an empty map, so the team chat still works with the Mac off.
 const EMPTY: HQState = { at: new Date(0).toISOString(), heroes: [], quests: null, chat: [], locks: [] };
 // Team colors from globals.css; unknown owner is grey.
@@ -962,7 +964,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const replaying = past !== null;
   const lit = night !== "day";
   const { decor, snow } = season(new Date(now));
-  const heroes = replaying ? heroesAt(state.heroes, past, replayAt) : state.heroes;
+  const heroes = replaying ? heroesAt(state.heroes, past, replayAt) : state.heroes.filter((h) => now - Date.parse(h.lastActive) < GONE_MS);
   const firstTs = past?.length ? Date.parse(past[past.length - 1].ts) : now;
   const xp = (o: Owner) => heroes.filter((h) => h.owner === o).reduce((sum, h) => sum + h.level, 0);
   const mood = (Object.keys(MOOD) as Weather[]).find((w) => w === debug.weather) ?? weather(heroes, merged === null || replaying ? Infinity : now - merged);
