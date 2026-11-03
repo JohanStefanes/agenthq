@@ -1,4 +1,5 @@
-import { passwordOk } from "@/lib/auth";
+import { canPlay, inviteToken, passwordOk } from "@/lib/auth";
+import { isOwner } from "@/lib/owner";
 import { gardenOf } from "@/lib/state";
 import { checkIn, cleanName, isKicked, kick, prune, toPlayer, type Player } from "@/lib/presence";
 
@@ -34,8 +35,20 @@ export async function POST(req: Request) {
   const me = toPlayer(await req.json().catch(() => null), now);
   if (!me) return Response.json({ error: "Send a name and a position." }, { status: 400 });
   if (isKicked(kicked, me.name, now)) return Response.json({ error: "You were kicked.", kicked: true }, { status: 403 });
+  if (!process.env.HQ_PASSWORD) return Response.json({ error: "Playing is off: HQ_PASSWORD is not set.", denied: true }, { status: 503 });
+  if (!canPlay(me.name, req.headers.get("x-hq-password"), req.headers.get("x-hq-invite"))) return Response.json({ error: "Wrong password or invite.", denied: true }, { status: 403 });
   const room = await roomOf(req, now);
   return room instanceof Response ? room : Response.json({ players: checkIn(room, me, now) });
+}
+
+// Admins: the token for someone's invite link, behind HQ_PASSWORD.
+export async function PUT(req: Request) {
+  const { password, name } = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  if (!process.env.HQ_PASSWORD) return Response.json({ error: "Inviting is off: HQ_PASSWORD is not set." }, { status: 503 });
+  if (!passwordOk(password)) return Response.json({ error: "Wrong password." }, { status: 401 });
+  const clean = typeof name === "string" ? cleanName(name) : "";
+  if (!clean || clean === "watch" || isOwner(clean)) return Response.json({ error: "Say who to invite." }, { status: 400 });
+  return Response.json({ name: clean, token: inviteToken(clean) });
 }
 
 // Admins: kick a player from every garden, behind HQ_PASSWORD.

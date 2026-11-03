@@ -6,8 +6,8 @@ import Fx from "./Fx";
 import { repoFromGitConfig, type Garden } from "@/lib/gardens";
 import { sheet, type Look, type Tool } from "./sprite";
 import { champ, feeling, hat, season, weather, type Weather } from "@/lib/mood";
-import type { Owner } from "@/lib/owner";
-import type { Player } from "@/lib/presence";
+import { OWNER, type Owner } from "@/lib/owner";
+import { cleanName, type Player } from "@/lib/presence";
 import { setMuted, sfx, type Sound } from "@/lib/sfx";
 import type { HQState, Hero, Past } from "@/lib/state";
 import { MAX_TEXT, type Talk } from "@/lib/talk";
@@ -492,6 +492,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
   const [clock, setClock] = useState<number | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [me, setMe] = useState<Me | null>(null);
+  const [startError, setStartError] = useState("");
   const [mounted, setMounted] = useState(false);
   const [muted, setMute] = useState(false);
   const [coffee, setCoffee] = useState(0);
@@ -563,6 +564,20 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
 
   // Restore who you are, sound and coffee from last visit.
   useEffect(() => {
+    // An invite link signs you in as the invited name, then leaves the address bar so it doesn't get shared by accident.
+    const link = new URL(location.href);
+    // Cleaned as on the server, or it would see you as someone else. The owner keeps being the owner when testing their own link.
+    const invitedAs = cleanName(link.searchParams.get("as") ?? "");
+    const invite = link.searchParams.get("invite");
+    if (invitedAs && invite) {
+      if (!load("hq.talk")) {
+        save("hq.me", invitedAs);
+        save("hq.invite", invite);
+      }
+      link.searchParams.delete("as");
+      link.searchParams.delete("invite");
+      history.replaceState(null, "", link);
+    }
     const who = load("hq.me") as Me | null;
     if (who) setMe(who);
     pos.current = who && who !== "watch" ? spawn(who) : { ...HUB };
@@ -850,7 +865,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
           playing
             ? {
                 method: "POST",
-                headers: { "Content-Type": "application/json", ...(garden && { "x-hq-password": load("hq.talk") ?? "" }) },
+                headers: { "Content-Type": "application/json", "x-hq-password": load("hq.talk") ?? "", "x-hq-invite": load("hq.invite") ?? "" },
                 body: JSON.stringify({ name: me, ...pos.current, face: el?.dataset.face ?? "r", walk: el?.dataset.walk ?? "" }),
                 cache: "no-store",
               }
@@ -863,6 +878,16 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
           save("hq.me", "watch");
           pos.current = { ...HUB };
           window.alert("You were kicked from the map. You can keep watching.");
+          return;
+        }
+        // Not (or no longer) allowed to play, e.g. a saved name from before sign-in existed: back to the start screen.
+        if (out.denied) {
+          clearInterval(id);
+          setMe(null);
+          setOthers([]);
+          save("hq.me", "");
+          save("hq.invite", "");
+          setStartError(out.error);
           return;
         }
         if (!res.ok) return;
@@ -1189,7 +1214,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
         owner: "?",
         lines: [
           ranked.map((h, i) => `${i + 1}. ${h.avatar} ${h.name} Lv${h.level}`).join("   "),
-          `Team XP: Johan ${xp("Johan")} vs Dion ${xp("Dion")}. ${xp("Johan") === xp("Dion") ? "Dead even!" : `${xp("Johan") > xp("Dion") ? "Johan" : "Dion"} leads!`}`,
+          `${OWNER}'s team XP: ${xp(OWNER)}.`,
         ],
       });
     } else if (id === "tent") {
@@ -1223,10 +1248,48 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
   };
 
   const choose = (who: Me) => {
+    setStartError("");
     setMe(who);
     save("hq.me", who);
     pos.current = who === "watch" ? { ...HUB } : spawn(who);
     sfx("win");
+  };
+  // The owner signs in with the HQ password. Checked on presence, not the chat or garden list, so it works with the Mac off.
+  const signIn = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const key = String(new FormData(e.currentTarget).get("password") ?? "");
+    try {
+      const res = await fetch("/api/presence", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-hq-password": key },
+        body: JSON.stringify({ name: OWNER, ...spawn(OWNER) }),
+        cache: "no-store",
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error ?? `HTTP ${res.status}`);
+      save("hq.talk", key);
+      setTalkKey(key);
+      choose(OWNER);
+    } catch (err) {
+      setStartError((err as Error).message);
+    }
+  };
+  // Admins: makes a link that lets one named person walk the map, and copies it.
+  const invite = async () => {
+    const typed = window.prompt("Who do you want to invite?")?.trim();
+    if (!typed) return;
+    // Same spelling as the "(Name)" tag in an agent's task, so their agents get their color.
+    const name = typed[0].toUpperCase() + typed.slice(1).toLowerCase();
+    try {
+      const res = await fetch("/api/presence", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: talkKey, name }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error ?? `HTTP ${res.status}`);
+      const link = `${location.origin}/?as=${encodeURIComponent(out.name)}&invite=${encodeURIComponent(out.token)}`;
+      const copied = await navigator.clipboard.writeText(link).then(() => true, () => false);
+      window.prompt(copied ? `Link for ${out.name} copied. Anyone with it can walk the map as ${out.name}:` : `Send ${out.name} this link:`, link);
+    } catch (err) {
+      window.alert(`Could not invite ${name}: ${(err as Error).message}`);
+    }
   };
   const toggleMute = () => {
     setMute(!muted);
@@ -1773,27 +1836,12 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
         {mounted && !me && (
           <div className="start">
             <h1>AGENT HQ</h1>
-            <p>WHO ARE YOU?</p>
-            <div className="start-buttons">
-              <button type="button" style={tint("Johan")} onClick={() => choose("Johan")}>
-                JOHAN
-              </button>
-              <button type="button" style={tint("Dion")} onClick={() => choose("Dion")}>
-                DION
-              </button>
-            </div>
-            <form
-              className="start-name"
-              onSubmit={(e) => {
-                e.preventDefault();
-                // Same spelling as the "(Name)" tag in an agent's task, so your agents get your color.
-                const name = new FormData(e.currentTarget).get("name")?.toString().trim() ?? "";
-                if (name) choose(name[0].toUpperCase() + name.slice(1).toLowerCase());
-              }}
-            >
-              <input name="name" placeholder="or type your name" aria-label="Your name" maxLength={20} />
-              <button type="submit" className="watch">GO</button>
+            <p>SIGN IN</p>
+            <form className="start-name" onSubmit={signIn}>
+              <input key={talkKey} name="password" type="password" required defaultValue={talkKey} placeholder="HQ password" aria-label="HQ password" autoComplete="current-password" />
+              <button type="submit" style={tint(OWNER)}>{OWNER.toUpperCase()}</button>
             </form>
+            {startError && <small role="alert">{startError}</small>}
             <button type="button" className="watch" onClick={() => choose("watch")}>
               just watch 👀
             </button>
@@ -1892,6 +1940,11 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
             {talkKey && (
               <button type="button" className="hud-btn" onClick={() => setAdding({ path: "", repo: "" })} title="Add a project" aria-label="Add a project">
                 ＋
+              </button>
+            )}
+            {talkKey && (
+              <button type="button" className="hud-btn" onClick={invite} title="Invite someone" aria-label="Invite someone">
+                ✉️
               </button>
             )}
             <button type="button" className="hud-btn" onClick={toggleMute} aria-label={muted ? "Turn sound on" : "Mute"}>
