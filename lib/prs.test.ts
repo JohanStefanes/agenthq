@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { toPR, workingOn } from "./prs.ts";
+import { toPR, workingOn, repoOf } from "./prs.ts";
 
 const now = Date.parse("2026-10-31T06:00:00Z");
 const msg = (sender: string, subject: string, minutesAgo: number) => ({
@@ -38,4 +38,11 @@ test("toPR", () => {
   assert.equal(toPR(node("PENDING", "REVIEW_REQUIRED")).review, "pending");
   assert.equal(toPR(node(null, "CHANGES_REQUESTED", "CONFLICTING")).conflict, true);
   assert.equal(toPR(node(null, null)).ci, null);
+});
+
+test("repoOf", () => {
+  assert.equal(repoOf("x", false, "a=me/a, x=me/x"), "me/x");
+  assert.equal(repoOf("nope", false, "a=me/a"), null);
+  assert.equal(repoOf("x", false, ""), null);
+  assert.match(repoOf("x", true, "x=me/x") ?? "", /\//); // home keeps its own repo
 });

@@ -38,10 +38,10 @@ export function prune(players: Map<string, Player>, now: number) {
   return [...players.values()];
 }
 
-// Removes a player and locks the name out, ignoring case so "lena" cannot replace a kicked "Lena".
-export function kick(players: Map<string, Player>, kicked: Map<string, number>, name: string, now: number) {
+// Removes a player from every room and locks the name out, ignoring case so "lena" cannot replace a kicked "Lena".
+export function kick(rooms: Iterable<Map<string, Player>>, kicked: Map<string, number>, name: string, now: number) {
   const key = name.toLowerCase();
-  for (const n of players.keys()) if (n.toLowerCase() === key) players.delete(n);
+  for (const players of rooms) for (const n of players.keys()) if (n.toLowerCase() === key) players.delete(n);
   kicked.set(key, now + KICK_MS);
 }
 

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent } from "react";
 import { activity } from "@/lib/activity";
 import Fx from "./Fx";
+import type { Garden } from "@/lib/gardens";
 import { sheet, type Look, type Tool } from "./sprite";
 import { champ, feeling, hat, season, weather, type Weather } from "@/lib/mood";
 import type { Owner } from "@/lib/owner";
@@ -526,7 +527,7 @@ type Target = { id: string; at: Point; label: string };
 type Dialog = { portrait: string; name: string; owner: Owner; lines: string[]; links?: { href: string; text: string }[]; agent?: string };
 
 // The whole board: map, player, dialogs, dock. Polls /api/state and turns changes into events.
-export default function HQ({ initial }: { initial: HQState | null }) {
+export default function HQ({ initial, garden }: { initial: HQState | null; garden: string | null }) {
   const [state, setState] = useState(initial ?? EMPTY);
   const [online, setOnline] = useState(initial !== null);
   const [clock, setClock] = useState<number | null>(null);
@@ -547,6 +548,12 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   const [chatTab, setChatTab] = useState<"agents" | "team">("agents");
   const [talks, setTalks] = useState<Talk[]>([]);
   const [talkKey, setTalkKey] = useState("");
+  const [gardens, setGardens] = useState<Garden[]>([]);
+  // Reads this garden's data; anything but the home garden needs the password.
+  const readGarden = (path: string) =>
+    garden
+      ? fetch(`${path}?garden=${encodeURIComponent(garden)}`, { cache: "no-store", headers: { "x-hq-password": load("hq.talk") ?? "" } })
+      : fetch(path, { cache: "no-store" });
   const [talkError, setTalkError] = useState("");
   const [talkSeen, setTalkSeen] = useState(0);
   const newestTalk = useRef<string | null>(null);
@@ -670,7 +677,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
   // Number keys: 1-9 follow an agent with the camera, 0 zooms back out.
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest("input, textarea") || !/^[0-9]$/.test(e.key)) return;
+      if ((e.target as HTMLElement).closest("input, textarea, select") || !/^[0-9]$/.test(e.key)) return;
       setFocus(e.key === "0" ? null : (keyed.current[Number(e.key) - 1] ?? null));
     };
     window.addEventListener("keydown", key);
@@ -767,9 +774,11 @@ export default function HQ({ initial }: { initial: HQState | null }) {
 
     setClock(Date.now());
     const tick = setInterval(() => setClock(Date.now()), 1000);
-    const poll = setInterval(async () => {
+    const refresh = async () => {
       try {
-        const res = await fetch("/api/state", { cache: "no-store" });
+        const res = await readGarden("/api/state");
+        // Wrong password or no such garden: back to the one everyone can see.
+        if (res.status === 401 || res.status === 404) return location.replace("/");
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const next: HQState = await res.json();
         announce(prev.current, next);
@@ -779,11 +788,14 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       } catch {
         setOnline(false);
       }
-    }, POLL_MS);
+    };
+    if (garden) refresh(); // nothing was rendered on the server, so don't wait for the first tick
+    const poll = setInterval(refresh, POLL_MS);
     return () => {
       clearInterval(tick);
       clearInterval(poll);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- garden only changes with a full page load
   }, []);
 
   // Movement: keys or click-to-walk, moved straight on the DOM so the world doesn't re-render every frame.
@@ -794,7 +806,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
     const keys = new Set<string>();
     const MOVE = ["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d"];
     const down = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest("input, textarea")) return;
+      if ((e.target as HTMLElement).closest("input, textarea, select")) return;
       const k = e.key.toLowerCase();
       if (k === "shift") keys.add(k);
       else if (MOVE.includes(k)) {
@@ -872,15 +884,15 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       const el = player.current;
       try {
         const res = await fetch(
-          "/api/presence",
+          garden ? `/api/presence?garden=${encodeURIComponent(garden)}` : "/api/presence",
           playing
             ? {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", ...(garden && { "x-hq-password": load("hq.talk") ?? "" }) },
                 body: JSON.stringify({ name: me, ...pos.current, face: el?.dataset.face ?? "r", walk: el?.dataset.walk ?? "" }),
                 cache: "no-store",
               }
-            : { cache: "no-store" },
+            : { cache: "no-store", headers: garden ? { "x-hq-password": load("hq.talk") ?? "" } : {} },
         );
         const out = await res.json().catch(() => ({}));
         if (out.kicked) {
@@ -897,7 +909,22 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       } catch {}
     }, 1000);
     return () => clearInterval(id);
-  }, [me, playing]);
+  }, [me, playing, garden]);
+
+  // The garden list needs the same password as the team chat.
+  useEffect(() => {
+    if (!talkKey) return setGardens([]);
+    let gone = false;
+    fetch("/api/gardens", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: talkKey }) })
+      .then((res) => (res.ok ? res.json() : { gardens: [] }))
+      .then((out: { gardens: Garden[] }) => {
+        if (!gone) setGardens(out.gardens);
+      })
+      .catch(() => {});
+    return () => {
+      gone = true;
+    };
+  }, [talkKey]);
 
   // Team chat: once unlocked, fetch the messages while the tab is visible. The password is only remembered once it worked.
   useEffect(() => {
@@ -1260,7 +1287,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       return;
     }
     try {
-      const res = await fetch("/api/history", { cache: "no-store" });
+      const res = await readGarden("/api/history");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const day: Past[] = await res.json();
       setPast(day);
@@ -1280,7 +1307,7 @@ export default function HQ({ initial }: { initial: HQState | null }) {
       const res = await fetch("/api/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ to: compose, subject: f.get("subject"), body: f.get("body"), password: password.current }),
+        body: JSON.stringify({ to: compose, subject: f.get("subject"), body: f.get("body"), password: password.current, garden }),
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.error ?? `HTTP ${res.status}`);
@@ -1828,6 +1855,22 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             </span>
           )}
           <span className="controls">
+            {gardens.length > 1 && (
+              <select
+                className="hud-btn"
+                aria-label="Garden"
+                title="Switch garden"
+                value={garden ?? gardens.find((g) => g.home)?.slug}
+                // A fresh page, so no agent "walks" from one garden's map to the other's.
+                onChange={(e) => location.assign(gardens.find((g) => g.slug === e.target.value)?.home ? "/" : `/?garden=${encodeURIComponent(e.target.value)}`)}
+              >
+                {gardens.map((g) => (
+                  <option key={g.slug} value={g.slug}>
+                    🌱 {g.name}
+                  </option>
+                ))}
+              </select>
+            )}
             <button type="button" className="hud-btn" onClick={toggleMute} aria-label={muted ? "Turn sound on" : "Mute"}>
               {muted ? "🔇" : "🔊"}
             </button>

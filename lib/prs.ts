@@ -47,10 +47,16 @@ export function toPR(n: Node): PR {
   };
 }
 
+// The GitHub repo of a garden. Agent Mail doesn't know it, so other gardens are listed in GARDEN_REPOS as "slug=owner/repo,slug=owner/repo".
+export function repoOf(slug: string, home: boolean, list = process.env.GARDEN_REPOS ?? ""): string | null {
+  if (home) return REPO;
+  return list.split(",").map((pair) => pair.trim().split("=")).find(([s]) => s === slug)?.[1] ?? null;
+}
+
 // With a token: full status via GraphQL. Without: the plain list, which needs no auth for a public repo.
-export async function getOpenPRs(): Promise<PR[]> {
+export async function getOpenPRs(repo: string): Promise<PR[]> {
   if (process.env.GITHUB_TOKEN) {
-    const [owner, name] = REPO.split("/");
+    const [owner, name] = repo.split("/");
     const res = await fetch("https://api.github.com/graphql", {
       method: "POST",
       headers: { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` },
@@ -62,7 +68,7 @@ export async function getOpenPRs(): Promise<PR[]> {
     if (body.errors) throw new Error(`GitHub: ${body.errors[0].message}`);
     return body.data.repository.pullRequests.nodes.map(toPR);
   }
-  const res = await fetch(`https://api.github.com/repos/${REPO}/pulls?state=open&per_page=50`, {
+  const res = await fetch(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=50`, {
     headers: {
       Accept: "application/vnd.github+json",
       ...(process.env.GITHUB_TOKEN && { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` }),

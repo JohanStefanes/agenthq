@@ -36,7 +36,7 @@ test("kick", () => {
   checkIn(players, p("Lena"), now);
   checkIn(players, p("lena"), now);
   checkIn(players, p("Dion"), now);
-  kick(players, kicked, "LENA", now);
+  kick([players], kicked, "LENA", now);
   assert.deepEqual([...players.keys()], ["Dion"]); // every spelling goes, nobody else does
   assert.equal(isKicked(kicked, "Lena", now + KICK_MS - 1), true);
   assert.equal(isKicked(kicked, "Dion", now), false);
