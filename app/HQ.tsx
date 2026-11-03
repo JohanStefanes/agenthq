@@ -1036,11 +1036,13 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
   RATIO = ratio;
   // Before the clock starts on the client, use the server's time so both renders match.
   const now = clock ?? Date.parse(state.at);
-  const hour = new Date(now).getHours();
+  // Day and season too, read in UTC until then: the server and the browser are in different time zones.
+  const today = new Date(clock === null ? now + new Date(now).getTimezoneOffset() * 60_000 : now);
+  const hour = today.getHours();
   const night = (["night", "dusk", "day"] as const).find((n) => n === debug.night) ?? (hour >= 21 || hour < 7 ? "night" : hour >= 18 ? "dusk" : "day");
   const replaying = past !== null;
   const lit = night !== "day";
-  const { decor, snow } = season(new Date(now));
+  const { decor, snow } = season(today);
   const heroes = replaying ? heroesAt(state.heroes, past, replayAt) : state.heroes.filter((h) => now - Date.parse(h.lastActive) < GONE_MS);
   const firstTs = past?.length ? Date.parse(past[past.length - 1].ts) : now;
   const xp = (o: Owner) => heroes.filter((h) => h.owner === o).reduce((sum, h) => sum + h.level, 0);
@@ -1149,8 +1151,9 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
   const resting = heroes.filter((h) => h.activity === "resting").length;
   // The XP race: each team's bar grows with the messages its agents sent.
   const race = teams.map((t) => ({ o: t.o, xp: xp(t.o) })).filter((t) => t.xp > 0);
-  const time = (ts: string) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-  const day = (ts: string) => new Date(ts).toLocaleDateString([], { day: "numeric", month: "short" });
+  // Blank until the clock starts: the server doesn't know the viewer's time zone, so its text couldn't match.
+  const time = (ts: string) => (clock === null ? "" : new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }));
+  const day = (ts: string) => (clock === null ? "" : new Date(ts).toLocaleDateString([], { day: "numeric", month: "short" }));
   // From first registration to last sign of life: times on the stone if it was one day, dates if it spanned more.
   const served = (h: Hero) =>
     day(h.since) === day(h.lastActive) ? `${time(h.since)}–${time(h.lastActive)}` : `${day(h.since)}–${day(h.lastActive)}`;
