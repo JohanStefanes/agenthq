@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkIn, MAX_PLAYERS, prune, STALE_MS, toPlayer, type Player } from "./presence.ts";
+import { checkIn, isKicked, kick, KICK_MS, MAX_PLAYERS, prune, STALE_MS, toPlayer, type Player } from "./presence.ts";
 
 const now = 1_000_000;
 
@@ -27,4 +27,19 @@ test("prune and checkIn", () => {
   checkIn(players, p("Dion", now + 1), now + 1); // existing players can still check in when full
   assert.equal(players.get("Dion")?.ts, now + 1);
   assert.equal(prune(players, now + STALE_MS + 2).length, 0);
+});
+
+test("kick", () => {
+  const players = new Map<string, Player>();
+  const kicked = new Map<string, number>();
+  const p = (name: string) => ({ name, left: 1, top: 1, face: "r" as const, walk: "" as const, ts: now });
+  checkIn(players, p("Lena"), now);
+  checkIn(players, p("lena"), now);
+  checkIn(players, p("Dion"), now);
+  kick(players, kicked, "LENA", now);
+  assert.deepEqual([...players.keys()], ["Dion"]); // every spelling goes, nobody else does
+  assert.equal(isKicked(kicked, "Lena", now + KICK_MS - 1), true);
+  assert.equal(isKicked(kicked, "Dion", now), false);
+  assert.equal(isKicked(kicked, "lena", now + KICK_MS), false); // lockout over
+  assert.equal(kicked.size, 0);
 });

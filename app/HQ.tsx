@@ -864,8 +864,17 @@ export default function HQ({ initial }: { initial: HQState | null }) {
               }
             : { cache: "no-store" },
         );
+        const out = await res.json().catch(() => ({}));
+        if (out.kicked) {
+          clearInterval(id);
+          setMe("watch");
+          save("hq.me", "watch");
+          pos.current = { ...HUB };
+          window.alert("You were kicked from the map. You can keep watching.");
+          return;
+        }
         if (!res.ok) return;
-        const { players }: { players: Player[] } = await res.json();
+        const players: Player[] = out.players;
         setOthers(players.filter((p) => p.name !== me));
       } catch {}
     }, 1000);
@@ -1189,6 +1198,19 @@ export default function HQ({ initial }: { initial: HQState | null }) {
         setTyped(0);
       } else setDialog(null);
     } else if (nearRef.current) talkTo(nearRef.current.id);
+  };
+
+  // Admins: whoever unlocked the team chat holds the HQ password, the server checks it again.
+  const kickPlayer = async (name: string) => {
+    if (!window.confirm(`Kick ${name} off the map for an hour?`)) return;
+    try {
+      const res = await fetch("/api/presence", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: talkKey, name }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error ?? `HTTP ${res.status}`);
+      setOthers((all) => all.filter((o) => o.name !== name));
+    } catch (err) {
+      window.alert(`Could not kick ${name}: ${(err as Error).message}`);
+    }
   };
 
   const choose = (who: Me) => {
@@ -1749,7 +1771,15 @@ export default function HQ({ initial }: { initial: HQState | null }) {
             ⚡ {working} working · 💤 {resting} idle ·{" "}
             {others.length > 0 && (
               <span title={others.map((o) => o.name).join(", ")}>
-                👥 {others.map((o) => o.name).join(", ")} online ·{" "}
+                👥{" "}
+                {talkKey
+                  ? others.map((o) => (
+                      <button key={o.name} type="button" className="kick" onClick={() => kickPlayer(o.name)} title={`Kick ${o.name}`} aria-label={`Kick ${o.name}`}>
+                        ⛔ {o.name}
+                      </button>
+                    ))
+                  : others.map((o) => o.name).join(", ")}{" "}
+                online ·{" "}
               </span>
             )}
             <span title={`Weather: ${MOOD[mood].label}`}>{MOOD[mood].icon}</span>

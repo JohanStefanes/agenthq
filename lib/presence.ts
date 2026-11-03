@@ -6,6 +6,9 @@ export const STALE_MS = 10_000;
 // Enough for the team; stops anyone filling memory with fake players.
 export const MAX_PLAYERS = 50;
 
+// How long a kicked name stays locked out; an open tab would otherwise check straight back in.
+export const KICK_MS = 60 * 60_000;
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 // A name from untrusted input: plain text of at most 24 characters.
@@ -33,6 +36,23 @@ export function toPlayer(input: unknown, now: number): Player | null {
 export function prune(players: Map<string, Player>, now: number) {
   for (const [name, p] of players) if (now - p.ts > STALE_MS) players.delete(name);
   return [...players.values()];
+}
+
+// Removes a player and locks the name out, ignoring case so "lena" cannot replace a kicked "Lena".
+export function kick(players: Map<string, Player>, kicked: Map<string, number>, name: string, now: number) {
+  const key = name.toLowerCase();
+  for (const n of players.keys()) if (n.toLowerCase() === key) players.delete(n);
+  kicked.set(key, now + KICK_MS);
+}
+
+// Whether a name is locked out right now. Expired lockouts are forgotten.
+export function isKicked(kicked: Map<string, number>, name: string, now: number) {
+  const key = name.toLowerCase();
+  const until = kicked.get(key);
+  if (until === undefined) return false;
+  if (now < until) return true;
+  kicked.delete(key);
+  return false;
 }
 
 // Records a player's check-in (a new one only while there is room) and returns everyone online.
