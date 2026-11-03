@@ -7,7 +7,7 @@ const TOKEN = process.env.AGENT_MAIL_TOKEN!;
 const TIMEOUT_MS = 10_000;
 const HISTORY_TIMEOUT_MS = 30_000;
 const PROJECT = process.env.AGENT_MAIL_PROJECT ?? "/Users/kollers/Documents/dev/baselHack26-t3";
-// The garden everyone can see; the others need HQ_PASSWORD.
+// The garden invited guests can see; the others need HQ_PASSWORD.
 export const HOME: Project = { human_key: PROJECT, slug: PROJECT.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") };
 
 // Bearer auth for every call; the ngrok header is harmless on Cloudflare and kept for switching back.

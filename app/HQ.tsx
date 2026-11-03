@@ -35,7 +35,7 @@ let RATIO = DESIGN; // set on every render from the measured map
 
 // A position on the map in % of its width and height.
 type Point = { left: number; top: number };
-type Me = string; // a teammate's name, or "watch"
+type Me = string; // a player's name, or "watch" for a password holder who was kicked off the map
 type RoomId = Hero["activity"];
 
 // Agents walk to the place that matches what they're doing (see lib/activity.ts); idle agents go to the campfire.
@@ -448,6 +448,13 @@ function ago(ts: string, now: number) {
   return `${Math.round(s / 3600)}h ago`;
 }
 
+// What every read of the board sends: the password, or the invite with the name it was made for.
+const readHeaders = () => ({
+  "x-hq-password": load("hq.talk") ?? "",
+  "x-hq-invite": load("hq.invite") ?? "",
+  "x-hq-name": encodeURIComponent(load("hq.me") ?? ""),
+});
+
 // Browser storage can be blocked (private mode); the game then just forgets between visits.
 const load = (key: string) => {
   try {
@@ -529,9 +536,22 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
   const [gardens, setGardens] = useState<Garden[]>([]);
   const [parent, setParent] = useState("");
   const [adding, setAdding] = useState<{ path: string; repo: string; busy?: boolean; error?: string } | null>(null);
-  // Reads this garden's data; anything but the home garden needs the password, and the home garden's message texts do too.
+  // Reads this garden's data; the home garden takes the password or an invite, anything else needs the password.
   const readGarden = (path: string) =>
-    fetch(garden ? `${path}?garden=${encodeURIComponent(garden)}` : path, { cache: "no-store", headers: { "x-hq-password": load("hq.talk") ?? "" } });
+    fetch(garden ? `${path}?garden=${encodeURIComponent(garden)}` : path, { cache: "no-store", headers: readHeaders() });
+  const refreshNow = useRef(() => {});
+  // Signed out: nothing about the board stays in the browser or on screen.
+  const forget = () => {
+    save("hq.talk", "");
+    save("hq.invite", "");
+    save("hq.me", "");
+    setTalkKey("");
+    setMe(null);
+    setOthers([]);
+    prev.current = null;
+    setState(EMPTY);
+    setOnline(false);
+  };
   const [talkError, setTalkError] = useState("");
   const [talkSeen, setTalkSeen] = useState(0);
   const newestTalk = useRef<string | null>(null);
@@ -595,7 +615,8 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
       history.replaceState(null, "", link);
     }
     const who = load("hq.me") as Me | null;
-    if (who) setMe(who);
+    // Watching needs the password now; a saved "watch" from before that goes back to the start screen.
+    if (who && (who !== "watch" || load("hq.talk"))) setMe(who);
     pos.current = who && who !== "watch" ? spawn(who) : { ...HUB };
     const m = load("hq.muted") === "1";
     setMute(m);
@@ -781,17 +802,18 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     setClock(Date.now());
     const tick = setInterval(() => setClock(Date.now()), 1000);
     const refresh = async () => {
+      // Only the password opens other gardens. Back home without touching a guest's invite, which still works there.
+      if (garden && !load("hq.talk")) return location.replace("/");
+      if (!load("hq.talk") && !load("hq.invite")) return; // not signed in: nothing to ask for
       try {
         const res = await readGarden("/api/state");
         // An old password would keep counting as a wrong guess, so forget it.
-        if (res.status === 401) {
-          save("hq.talk", "");
-          setTalkKey("");
-        }
-        // Wrong password or no such garden: back to the one everyone can see.
+        if (res.status === 401) forget();
+        // Wrong password or no such garden: back to the home garden, whose start screen asks to sign in.
         if (res.status === 401 || res.status === 404) return garden ? location.replace("/") : undefined;
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const next: HQState = await res.json();
+        if (!load("hq.talk") && !load("hq.invite")) return; // signed out while this was on its way
         announce(prev.current, next);
         prev.current = next;
         setState(next);
@@ -800,7 +822,8 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
         setOnline(false);
       }
     };
-    if (garden || load("hq.talk")) refresh(); // the server rendered nothing, or only the public view, so don't wait for the first tick
+    refreshNow.current = refresh;
+    refresh(); // the server rendered no data, so don't wait for the first tick
     const poll = setInterval(refresh, POLL_MS);
     return () => {
       clearInterval(tick);
@@ -903,24 +926,23 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
                 body: JSON.stringify({ name: me, ...pos.current, face: el?.dataset.face ?? "r", walk: el?.dataset.walk ?? "" }),
                 cache: "no-store",
               }
-            : { cache: "no-store", headers: garden ? { "x-hq-password": load("hq.talk") ?? "" } : {} },
+            : { cache: "no-store", headers: readHeaders() },
         );
         const out = await res.json().catch(() => ({}));
         if (out.kicked) {
           clearInterval(id);
-          setMe("watch");
-          save("hq.me", "watch");
+          if (load("hq.talk")) {
+            setMe("watch");
+            save("hq.me", "watch");
+          } else forget();
           pos.current = { ...HUB };
-          window.alert("You were kicked from the map. You can keep watching.");
+          window.alert("You were kicked from the map.");
           return;
         }
         // Not (or no longer) allowed to play, e.g. a saved name from before sign-in existed: back to the start screen.
         if (out.denied) {
           clearInterval(id);
-          setMe(null);
-          setOthers([]);
-          save("hq.me", "");
-          save("hq.invite", "");
+          forget();
           setStartError(out.error);
           return;
         }
@@ -1284,6 +1306,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
       save("hq.talk", key);
       setTalkKey(key);
       choose(OWNER);
+      refreshNow.current();
     } catch (err) {
       setStartError((err as Error).message);
     }
@@ -1973,9 +1996,6 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
               <button type="submit" style={tint(OWNER)}>{OWNER.toUpperCase()}</button>
             </form>
             {startError && <small role="alert">{startError}</small>}
-            <button type="button" className="watch" onClick={() => choose("watch")}>
-              just watch 👀
-            </button>
             <small>Walk with WASD / arrows or click · Shift to sprint · E to talk to agents · 1-9 to follow one</small>
           </div>
         )}

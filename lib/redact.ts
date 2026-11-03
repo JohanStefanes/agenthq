@@ -16,6 +16,6 @@ const SECRETS: [RegExp, string][] = [
 
 export const redact = (text: string) => SECRETS.reduce((out, [pattern, to]) => out.replace(pattern, to), text);
 
-// What people without the HQ password see: who talks to whom about what, but not the message texts.
+// What invited guests see: who talks to whom about what, but not the message texts.
 export const publicState = (state: HQState): HQState => ({ ...state, chat: state.chat.map((c) => ({ ...c, body: "" })) });
 export const publicHistory = (past: Past[]): Past[] => past.map((p) => ({ ...p, excerpt: "" }));

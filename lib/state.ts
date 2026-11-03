@@ -2,7 +2,7 @@ import { unstable_cache } from "next/cache";
 import { activity, type Activity } from "./activity";
 import { asking } from "./attention";
 import { getAgents, getHistory, getMessages, getProjects, getReservations, HOME, type Message } from "./agentmail";
-import { refuse } from "./auth";
+import { readerOf, refuse } from "./auth";
 import { openGarden, type Project } from "./gardens";
 import { avatar } from "./avatar";
 import { owner, type Owner } from "./owner";
@@ -67,7 +67,7 @@ const linkedRepo = async (slug: string) => ((await redis([["HGET", REPOS_KEY, sl
 // The garden a request asks for (?garden=slug, password in the x-hq-password header), or the response refusing it.
 export async function gardenOf(req: Request): Promise<Project | Response> {
   const slug = new URL(req.url).searchParams.get("garden");
-  // The home garden is open, so a viewer's password only matters for viewOf.
+  // viewOf guards the home garden, so invited guests get there without the password.
   const refused = !slug || slug === HOME.slug ? null : await refuse(req, req.headers.get("x-hq-password"));
   if (refused && refused.status !== 401) return refused;
   const garden = await openGarden(slug, HOME, !refused, getCachedProjects);
@@ -79,11 +79,9 @@ export async function gardenOf(req: Request): Promise<Project | Response> {
 // How much of a garden this request may read, or the response refusing a wrong password. Check access with gardenOf first.
 export async function viewOf(req: Request, garden: Project): Promise<"full" | "public" | Response> {
   if (garden.slug !== HOME.slug) return "full";
-  const password = req.headers.get("x-hq-password");
-  if (!password) return "public";
-  const refused = await refuse(req, password);
-  if (refused?.status === 401) return refused; // so a browser with an old password forgets it instead of locking its address out
-  return refused ? "public" : "full";
+  const reader = await readerOf(req);
+  if (reader instanceof Response) return reader;
+  return reader === "full" ? "full" : "public";
 }
 
 // Builds the whole board from Agent Mail and GitHub. Use getCachedState from pages and routes.

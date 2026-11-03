@@ -36,7 +36,7 @@ Make the smallest complete change, in the style of the surrounding code. New non
 ## 4. Test
 
 1. Run `npx --no-install tsc --noEmit`, `npm test` and `npm run build`. Tests live in `lib/*.test.ts`.
-2. If the change is visible in the app: start the dev server with `preview_start` and the name `hq` (port 3100); `?demo` plays a meeting, a boat arrival and a farewell. Check each acceptance criterion in the browser, read the console and network errors, and take a screenshot as proof. Never ask the user to check this for you.
+2. If the change is visible in the app: start the dev server with `preview_start` and the name `hq` (port 3100); `?demo` plays a meeting, a boat arrival and a farewell. Reading the board needs a sign-in, so `.env.local` needs `HQ_PASSWORD`, `AGENT_MAIL_TOKEN`, `KV_REST_API_URL` and `KV_REST_API_TOKEN`. Check each acceptance criterion in the browser, read the console and network errors, and take a screenshot as proof. Never ask the user to check this for you.
 3. On failure: find the root cause, fix it, rerun. After **3 rounds** without green, stop and report what fails and what you tried.
 
 ## 5. Review

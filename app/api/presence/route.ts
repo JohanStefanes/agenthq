@@ -1,7 +1,8 @@
-import { canPlay, inviteToken, refuse } from "@/lib/auth";
+import { canPlay, inviteToken, kickKey, readerOf, refuse } from "@/lib/auth";
 import { isOwner } from "@/lib/owner";
 import { gardenOf } from "@/lib/state";
-import { checkIn, cleanName, isKicked, kick, prune, toPlayer, type Player } from "@/lib/presence";
+import { checkIn, cleanName, isKicked, kick, KICK_MS, prune, toPlayer, type Player } from "@/lib/presence";
+import { redis } from "@/lib/talk";
 
 // Positions change every second: never prerender or cache.
 export const dynamic = "force-dynamic";
@@ -24,6 +25,8 @@ async function roomOf(req: Request, now: number) {
 
 // Watchers: everyone online.
 export async function GET(req: Request) {
+  const reader = await readerOf(req);
+  if (reader instanceof Response) return reader;
   const now = Date.now();
   const room = await roomOf(req, now);
   return room instanceof Response ? room : Response.json({ players: prune(room, now) });
@@ -67,5 +70,8 @@ export async function DELETE(req: Request) {
   if (!clean) return Response.json({ error: "Say who to kick." }, { status: 400 });
   const now = Date.now();
   kick(rooms.values(), kicked, clean, now);
+  // What stops an invite from reading the board too; the map above only covers this instance's players.
+  const stored = await redis([["SET", kickKey(clean), 1, "EX", KICK_MS / 1000]]).then(() => true, () => false);
+  if (!stored) return Response.json({ error: "Off the map, but their invite can still read the board. Try again." }, { status: 502 });
   return Response.json({ ok: true });
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { ipOf, lockoutKey, MAX_FAILS, refuse } from "./auth.ts";
+import { inviteToken, ipOf, kickKey, lockoutKey, MAX_FAILS, readerOf, refuse } from "./auth.ts";
 
 const SECRET = "right-password";
 let nextIp = 0;
@@ -85,4 +85,44 @@ test("without Redis nothing opens", async () => {
 test("no password is right when HQ_PASSWORD is not set", async () => {
   delete process.env.HQ_PASSWORD;
   assert.equal((await refuse(request(), SECRET, fakeRedis().run))?.status, 401);
+});
+
+const reading = (headers: Record<string, string>) => new Request("http://hq.test", { headers: { "x-forwarded-for": `10.0.1.${++nextIp}`, ...headers } });
+
+test("reading without a password or invite is refused and doesn't count as a guess", async () => {
+  const { run, calls } = fakeRedis();
+  const out = await readerOf(reading({}), run);
+  assert.equal((out as Response).status, 401);
+  assert.equal(calls.length, 0);
+});
+
+test("the password reads everything, a wrong one is refused", async () => {
+  const { run } = fakeRedis();
+  assert.equal(await readerOf(reading({ "x-hq-password": SECRET }), run), "full");
+  assert.equal(((await readerOf(reading({ "x-hq-password": "nope" }), run)) as Response).status, 401);
+});
+
+test("an invite reads the guest view, for the name it was made for only", async () => {
+  const { run } = fakeRedis();
+  const invite = inviteToken("Zoë")!;
+  assert.equal(await readerOf(reading({ "x-hq-name": encodeURIComponent("Zoë"), "x-hq-invite": invite }), run), "guest");
+  assert.equal(((await readerOf(reading({ "x-hq-name": "Lena", "x-hq-invite": invite }), run)) as Response).status, 401);
+  assert.equal(((await readerOf(reading({ "x-hq-name": "%E0%A4%A", "x-hq-invite": invite }), run)) as Response).status, 401);
+});
+
+test("an invite never reads as the owner", async () => {
+  const { run } = fakeRedis();
+  const out = await readerOf(reading({ "x-hq-name": "Johan", "x-hq-invite": inviteToken("Johan")! }), run);
+  assert.equal((out as Response).status, 401);
+});
+
+test("a kicked guest's invite stops reading, and a Redis failure doesn't let it through", async () => {
+  const { run } = fakeRedis();
+  const headers = { "x-hq-name": "Lena", "x-hq-invite": inviteToken("Lena")! };
+  await run([["INCR", kickKey("Lena")]]);
+  assert.equal(((await readerOf(reading(headers), run)) as Response).status, 401);
+  const down = async () => {
+    throw new Error("down");
+  };
+  assert.equal(((await readerOf(reading(headers), down)) as Response).status, 503);
 });

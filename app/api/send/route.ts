@@ -7,7 +7,7 @@ import { redis } from "@/lib/talk";
 // Never prerender or cache: every call sends a message.
 export const dynamic = "force-dynamic";
 
-// Sends a message to one agent as the Human Overseer. The board is public, so this needs HQ_PASSWORD.
+// Sends a message to one agent as the Human Overseer. Anyone invited can read the board, so this needs HQ_PASSWORD.
 export async function POST(req: Request) {
   const { to, subject, body, password, garden } = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   if (!process.env.HQ_PASSWORD) return Response.json({ error: "Sending is off: HQ_PASSWORD is not set." }, { status: 503 });

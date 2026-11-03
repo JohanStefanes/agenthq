@@ -4,7 +4,7 @@ import { redis } from "./talk.ts";
 
 const digest = (s: string) => createHash("sha256").update(s).digest();
 
-// The board is public, so anything private needs HQ_PASSWORD. Constant-time compare, so response timing does not leak it.
+// The board is on a public URL, so reading it needs HQ_PASSWORD or an invite. Constant-time compare, so response timing does not leak it.
 export function passwordOk(password: unknown) {
   const secret = process.env.HQ_PASSWORD;
   return !!secret && typeof password === "string" && timingSafeEqual(digest(password), digest(secret));
@@ -30,6 +30,30 @@ export function inviteOk(name: string, token: unknown) {
 
 // Only the password holder or someone invited walks the map. The owner's name can't be invited, so an invite never makes you the owner.
 export const canPlay = (name: string, password: unknown, invite: unknown) => passwordOk(password) || (!isOwner(name) && inviteOk(name, invite));
+
+export const kickKey = (name: string) => `kicked:${name}`;
+
+// Who is reading: the password holder sees everything, an invited guest the redacted view, anyone else gets the refusal.
+// A guest's name comes URI-encoded, because headers can't carry every name.
+export async function readerOf(req: Request, run = redis): Promise<"full" | "guest" | Response> {
+  const password = req.headers.get("x-hq-password");
+  if (!password) {
+    let name = "";
+    try {
+      name = decodeURIComponent(req.headers.get("x-hq-name") ?? "");
+    } catch {} // a broken name is just not invited
+    if (canPlay(name, null, req.headers.get("x-hq-invite"))) {
+      // In Redis, because each route may run in its own instance. Fails closed like refuse.
+      try {
+        const [kicked] = await run([["GET", kickKey(name)]]);
+        return kicked ? no("You were kicked.", 401) : "guest";
+      } catch {
+        return no("The invite check is unavailable, try again soon.", 503);
+      }
+    }
+  }
+  return (await refuse(req, password, run)) ?? "full";
+}
 
 // Wrong passwords one address may try per window. A team that mistypes a few times is fine; guessing is not.
 export const MAX_FAILS = 10;
