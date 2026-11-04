@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { inviteLookup, matchInvite, type Invite } from "./invites.ts";
+import { agentKeyLookup, inviteLookup, matchAgentKey, matchInvite, type Invite } from "./invites.ts";
 import { isOwner } from "./owner.ts";
 import { redis } from "./talk.ts";
 
@@ -17,7 +17,7 @@ export const kickKey = (name: string) => `kicked:${name.toLowerCase()}`;
 // Presence checks a guest every second, so one Redis call per guest every few seconds instead. A revoke or kick reaches other instances this much later.
 const GUEST_CACHE_MS = 5000;
 // Only names with an invite are kept, so made-up names cannot fill memory.
-const guests = new Map<string, { kicked: unknown; stored: unknown; until: number }>();
+const guests = new Map<string, { kicked: unknown; stored: unknown; storedKey: unknown; until: number }>();
 // Counts forgets, so a read already under way can't put back what a revoke or kick just removed.
 let forgets = 0;
 export const forgetGuest = (name: string) => {
@@ -31,8 +31,8 @@ async function guestRecord(name: string, run: typeof redis) {
   const hit = guests.get(key);
   if (hit && hit.until > now) return hit;
   const before = forgets;
-  const [kicked, stored] = await run([["GET", kickKey(name)], inviteLookup(name)]);
-  const record = { kicked, stored, until: now + GUEST_CACHE_MS };
+  const [kicked, stored, storedKey] = await run([["GET", kickKey(name)], inviteLookup(name), agentKeyLookup(name)]);
+  const record = { kicked, stored, storedKey, until: now + GUEST_CACHE_MS };
   if (stored && before === forgets) guests.set(key, record);
   else guests.delete(key);
   return record;
@@ -63,6 +63,28 @@ export async function readerOf(req: Request, run = redis): Promise<"full" | Invi
   return (await refuse(req, password, run)) ?? "full";
 }
 
+// The guest an agent key belongs to, or the refusal. The key starts with the guest's URI-encoded name.
+export async function agentOf(req: Request, run = redis): Promise<Invite | Response> {
+  const refused = no("Wrong agent key.", 401);
+  const token = req.headers.get("authorization")?.match(/^Bearer (\S+)$/)?.[1] ?? "";
+  const dot = token.lastIndexOf(".");
+  if (dot < 1) return refused;
+  let name = "";
+  try {
+    name = decodeURIComponent(token.slice(0, dot));
+  } catch {
+    return refused;
+  }
+  if (isOwner(name)) return refused;
+  try {
+    const { kicked, stored, storedKey } = await guestRecord(name, run);
+    const guest = matchAgentKey(stored, storedKey, token.slice(dot + 1));
+    return guest && !kicked ? guest : refused;
+  } catch {
+    return no("The key check is unavailable, try again soon.", 503);
+  }
+}
+
 // Like readerOf, for routes that take the password in the body.
 export async function askerOf(req: Request, password: unknown, run = redis): Promise<"full" | Invite | Response> {
   if (typeof password === "string" && password) return (await refuse(req, password, run)) ?? "full";
@@ -81,12 +103,12 @@ export const MAX_GUEST_WRITES = 20;
 
 // The response refusing this write, or null if it may go ahead. The owner has no limit. Fails closed like refuse.
 // shortcut: a fixed window, so up to twice the limit can pass around the turn of a minute; use a sliding window if that matters.
-export async function throttled(member: "full" | Invite, kind: "send" | "talk", run = redis): Promise<Response | null> {
+export async function throttled(member: "full" | Invite, kind: string, run = redis, max = MAX_GUEST_WRITES): Promise<Response | null> {
   if (member === "full") return null;
   const key = `rate:${kind}:${member.name.toLowerCase()}:${Math.floor(Date.now() / 60_000)}`;
   try {
     const [count] = await run([["INCR", key], ["EXPIRE", key, 120, "NX"]]);
-    return Number(count) > MAX_GUEST_WRITES ? no("Too many messages. Try again in a minute.", 429) : null;
+    return Number(count) > max ? no("Too many messages. Try again in a minute.", 429) : null;
   } catch {
     return no("The limit check is unavailable, try again soon.", 503);
   }

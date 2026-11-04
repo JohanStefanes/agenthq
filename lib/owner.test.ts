@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { owner } from "./owner.ts";
+import { owner, taggable } from "./owner.ts";
+
+test("taggable", () => {
+  for (const name of ["Dion", "Zoë", "François"]) assert.equal(taggable(name), true, name);
+  for (const name of ["dion", "Anna Maria", "Anne-Marie", "LENA", "Le(Na)", ""]) assert.equal(taggable(name), false, name);
+});
 
 test("owner", () => {
   assert.equal(owner({ program: "codex", task_description: "backend #23" }), "Dion");
@@ -15,4 +20,5 @@ test("owner", () => {
   assert.equal(owner({ program: "claude-code via codex", task_description: "review" }), "Johan");
   assert.equal(owner({ program: "claude-code", task_description: "#12 voice (Lena)" }), "Lena");
   assert.equal(owner({ program: "codex", task_description: "frontend (WIP)" }), "Dion");
+  assert.equal(owner({ program: "claude-code", task_description: "helper (François)" }), "François");
 });

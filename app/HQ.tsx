@@ -10,6 +10,8 @@ import { OWNER, type Owner } from "@/lib/owner";
 import { feedOf, until } from "@/lib/panel";
 import { cleanName, type Player } from "@/lib/presence";
 import { setMuted, sfx, type Sound } from "@/lib/sfx";
+import Onboarding from "./Onboarding";
+import { copyText, inviteMessage } from "@/lib/onboarding";
 import type { Invite, Role } from "@/lib/invites";
 import type { HQState, Hero, Past, Quest } from "@/lib/state";
 import { MAX_TEXT, type Talk } from "@/lib/talk";
@@ -537,7 +539,10 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
   // What the server says this reader may do; a guest can join in or only watch.
   const [role, setRole] = useState<"owner" | Role | null>(null);
   const canJoin = !!talkKey || role === "join";
-  const [inviting, setInviting] = useState<{ name: string; role: Role; gardens: string[]; list: Invite[]; link?: string; copied?: boolean; busy?: boolean; error?: string } | null>(null);
+  const guest = role === "watch" || role === "join" ? role : null;
+  const [onboarding, setOnboarding] = useState(false);
+  const [agentKey, setAgentKey] = useState("");
+  const [inviting, setInviting] = useState<{ name: string; role: Role; gardens: string[]; list: (Invite & { agent: boolean })[]; link?: string; linkFor?: string; copied?: string; busy?: boolean; error?: string } | null>(null);
   const [gardens, setGardens] = useState<Garden[]>([]);
   const [parent, setParent] = useState("");
   const [adding, setAdding] = useState<{ path: string; repo: string; busy?: boolean; error?: string } | null>(null);
@@ -545,6 +550,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
   const readGarden = (path: string) =>
     fetch(garden ? `${path}?garden=${encodeURIComponent(garden)}` : path, { cache: "no-store", headers: readHeaders() });
   const refreshNow = useRef(() => {});
+  const closeOnboarding = useRef(() => {});
   // Signed out: nothing about the board stays in the browser or on screen.
   const forget = () => {
     save("hq.talk", "");
@@ -690,6 +696,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
         setCompose(null);
         setAdding(null);
         setInviting(null);
+        if (document.querySelector(".onboard")) closeOnboarding.current();
       } else if (document.querySelector(".agent-panel")) setPanel(null);
       else {
         setDialog(null);
@@ -1317,7 +1324,16 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
       setStartError((err as Error).message);
     }
   };
-  // Admins: makes a link that lets one named person walk the map, and copies it.
+  // A guest's first visit opens the steps by itself; after that the HUD button does.
+  useEffect(() => {
+    if (guest && load("hq.onboarded") !== me) setOnboarding(true);
+  }, [guest, me]);
+  const endOnboarding = () => {
+    save("hq.onboarded", me ?? "");
+    setOnboarding(false);
+  };
+  closeOnboarding.current = endOnboarding;
+  // Admins: links that let one named person in, and what they may do.
   const invitesCall = async (method: "POST" | "DELETE", body: object) => {
     const res = await fetch("/api/invites", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: talkKey, ...body }), cache: "no-store" });
     const out = await res.json().catch(() => ({}));
@@ -1338,13 +1354,17 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     e.preventDefault();
     const typed = inviting?.name.trim();
     if (!inviting || !typed) return;
-    setInviting({ ...inviting, busy: true, error: undefined, link: undefined });
     // Same spelling as the "(Name)" tag in an agent's task, so their agents get their color.
     const name = typed[0].toUpperCase() + typed.slice(1).toLowerCase();
+    await makeLink(name, inviting.role, inviting.gardens);
+    setInviting((i) => i && { ...i, name: "" });
+  };
+  const makeLink = async (name: string, role: Role, gardens: string[]) => {
+    setInviting((i) => i && { ...i, busy: true, error: undefined, link: undefined, copied: undefined });
     try {
-      const out = await invitesCall("POST", { name, role: inviting.role, gardens: inviting.gardens });
+      const out = await invitesCall("POST", { name, role, gardens });
       const link = `${location.origin}/?as=${encodeURIComponent(out.name)}&invite=${encodeURIComponent(out.token)}`;
-      setInviting((i) => i && { ...i, name: "", busy: false, link, copied: false });
+      setInviting((i) => i && { ...i, busy: false, link, linkFor: out.name });
       // Apart from the create, so a failing list can't lose the link: it is only shown once.
       const { invites } = await invitesCall("POST", {});
       setInviting((i) => i && { ...i, list: invites });
@@ -1352,10 +1372,15 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
       setInviting((i) => i && { ...i, busy: false, error: (err as Error).message });
     }
   };
-  const copyInviteLink = async () => {
+  // A lost link can't be shown again, so this replaces it with the same rights.
+  const renewInvite = async (i: Invite) => {
+    if (window.confirm(`Make a new link for ${i.name}? Their old link and agent key stop working.`)) await makeLink(i.name, i.role, i.gardens);
+  };
+  const copyInvite = async (what: "link" | "message") => {
     if (!inviting?.link) return;
-    const copied = await navigator.clipboard.writeText(inviting.link).then(() => true, () => false);
-    setInviting((i) => i && { ...i, copied, error: copied ? undefined : "Could not copy. Select the link and copy it yourself." });
+    const text = what === "link" ? inviting.link : inviteMessage(inviting.linkFor ?? "", inviting.link);
+    const ok = await copyText(text);
+    setInviting((i) => i && { ...i, copied: ok ? what : undefined, error: ok ? undefined : "Could not copy. Select the link and copy it yourself." });
   };
   const revokeInvite = async (name: string) => {
     if (!window.confirm(`Revoke ${name}'s invite for good? Their link stops working right away.`)) return;
@@ -2003,6 +2028,30 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
           </form>
         )}
 
+        {onboarding && guest && me && (
+          <Onboarding
+            me={me}
+            role={guest}
+            online={online}
+            gardenSlug={garden ?? gardens[0]?.slug ?? ""}
+            gardenName={gardens.find((g) => g.slug === (garden ?? gardens[0]?.slug))?.name ?? "your garden"}
+            agents={state.heroes.filter((h) => h.owner === me && h.active).map((h) => h.name)}
+            headers={readHeaders}
+            agentKey={agentKey}
+            onKey={setAgentKey}
+            onArrive={() => sfx("coin")}
+            onFollow={(agent) => {
+              setFocus(agent);
+              endOnboarding();
+            }}
+            onChat={() => {
+              setChatTab("team");
+              endOnboarding();
+            }}
+            onClose={endOnboarding}
+          />
+        )}
+
         {inviting && (
           <form className="compose invites" onSubmit={createInvite} role="dialog" aria-label="Invite someone">
             <b>✉️ Invite someone</b>
@@ -2036,10 +2085,13 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
                 <p className="ok">✓ Send them this link. It is only shown now, and anyone with it can enter as that person.</p>
                 <span className="invite-link">
                   <input readOnly value={inviting.link} onFocus={(e) => e.target.select()} aria-label="Invite link" />
-                  <button type="button" className="hud-btn" onClick={copyInviteLink}>
-                    {inviting.copied ? "✓ Copied" : "Copy link"}
+                  <button type="button" className="hud-btn" onClick={() => copyInvite("link")}>
+                    {inviting.copied === "link" ? "✓ Copied" : "Copy link"}
                   </button>
                 </span>
+                <button type="button" className="hud-btn" onClick={() => copyInvite("message")}>
+                  {inviting.copied === "message" ? "✓ Copied, send it to them" : `📋 Copy invite message for ${inviting.linkFor}`}
+                </button>
               </>
             )}
             <span className="compose-buttons">
@@ -2055,11 +2107,17 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
                 {inviting.list.map((i) => (
                   <li key={i.name}>
                     <span>
-                      {i.role === "join" ? "🤝" : "👀"} {i.name} · {i.gardens.map((slug) => gardens.find((g) => g.slug === slug)?.name ?? slug).join(", ")}
+                      {i.role === "join" ? "🤝" : "👀"} {i.name}
+                      {i.agent ? " 🤖" : ""} · {i.gardens.map((slug) => gardens.find((g) => g.slug === slug)?.name ?? slug).join(", ")}
                     </span>
-                    <button type="button" className="kick" onClick={() => revokeInvite(i.name)} aria-label={`Revoke ${i.name}'s invite`}>
-                      Revoke
-                    </button>
+                    <span className="invite-actions">
+                      <button type="button" className="kick" onClick={() => renewInvite(i)} aria-label={`Make a new link for ${i.name}`}>
+                        New link
+                      </button>
+                      <button type="button" className="kick" onClick={() => revokeInvite(i.name)} aria-label={`Revoke ${i.name}'s invite`}>
+                        Revoke
+                      </button>
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -2195,6 +2253,11 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
             {talkKey && (
               <button type="button" className="hud-btn" onClick={() => setAdding({ path: "", repo: "" })} title="Add a project" aria-label="Add a project">
                 ＋
+              </button>
+            )}
+            {guest && (
+              <button type="button" className="hud-btn" onClick={() => { setCompose(null); setOnboarding(true); }} title="Connection status and connecting your agent" aria-label="Connect your agent">
+                🔌
               </button>
             )}
             {talkKey && (

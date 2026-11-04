@@ -52,6 +52,14 @@ async function rpc(method: string, params: object): Promise<string> {
   return body.result.content[0].text;
 }
 
+// One JSON-RPC call passed on as it is, for /api/mcp, which checks it first. Null for a notification, which gets no answer.
+export async function forwardMcp(call: object): Promise<unknown> {
+  const res = await fetch(`${BASE}/mcp/`, { method: "POST", headers, body: JSON.stringify(call), cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (res.status === 202) return null;
+  if (!res.ok) throw new Error(`Agent Mail: HTTP ${res.status}`);
+  return res.json();
+}
+
 // Every agent ever registered in the project, with its last activity time.
 export async function getAgents(project: Project): Promise<Agent[]> {
   return JSON.parse(await rpc("tools/call", { name: "list_agents", arguments: { project_key: project.human_key, limit: 50 } }));

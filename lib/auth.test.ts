@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { askerOf, forgetGuest, ipOf, kickKey, lockoutKey, MAX_FAILS, MAX_GUEST_WRITES, memberOf, readerOf, refuse, throttled } from "./auth.ts";
-import { createInvite, listInvites, revokeInvite, toInvite, type Invite, type Role } from "./invites.ts";
+import { agentOf, askerOf, forgetGuest, ipOf, kickKey, lockoutKey, MAX_FAILS, MAX_GUEST_WRITES, memberOf, readerOf, refuse, throttled } from "./auth.ts";
+import { addAgent, countAgents, createAgentKey, createInvite, listInvites, ownsAgent, revokeInvite, toInvite, type Invite, type Role } from "./invites.ts";
 
 const SECRET = "right-password";
 let nextIp = 0;
@@ -12,6 +12,7 @@ const request = () => new Request("http://hq.test", { headers: { "x-forwarded-fo
 function fakeRedis() {
   const store = new Map<string, number>();
   const hash = new Map<string, string>();
+  const sets = new Set<string>();
   const calls: (string | number)[][] = [];
   const run = async (commands: (string | number)[][]) => {
     calls.push(...commands);
@@ -21,10 +22,15 @@ function fakeRedis() {
         store.set(String(key), (store.get(String(key)) ?? 0) + 1);
         return store.get(String(key));
       }
-      if (cmd === "HSET") hash.set(String(field), String(value));
-      if (cmd === "HGET") return hash.get(String(field)) ?? null;
-      if (cmd === "HDEL") hash.delete(String(field));
-      if (cmd === "HGETALL") return [...hash].flat();
+      const h = `${key}|${field}`;
+      if (cmd === "HSET") hash.set(h, String(value));
+      if (cmd === "HGET") return hash.get(h) ?? null;
+      if (cmd === "HDEL") hash.delete(h);
+      if (cmd === "HGETALL") return [...hash].filter(([k]) => k.startsWith(`${key}|`)).flatMap(([k, v]) => [k.slice(String(key).length + 1), v]);
+      if (cmd === "SADD") sets.add(`${key}|${field}`);
+      if (cmd === "SISMEMBER") return sets.has(`${key}|${field}`) ? 1 : 0;
+      if (cmd === "SCARD") return [...sets].filter((s) => s.startsWith(`${key}|`)).length;
+      if (cmd === "DEL") for (const s of sets) if (s.startsWith(`${key}|`)) sets.delete(s);
       return 1;
     });
   };
@@ -145,7 +151,7 @@ test("a revoked invite stops reading, and inviting again voids the old link", as
 test("the invite list holds no tokens or hashes", async () => {
   const { run } = fakeRedis();
   await invited(run, "Lena");
-  assert.deepEqual(await listInvites(run), [{ name: "Lena", role: "watch", gardens: ["home"], at: 1 }]);
+  assert.deepEqual(await listInvites(run), [{ name: "Lena", role: "watch", gardens: ["home"], at: 1, agent: false }]);
 });
 
 test("a kicked guest's invite stops reading, and a Redis failure doesn't let it through", async () => {
@@ -173,7 +179,7 @@ test("only joining guests and the password holder take part", async () => {
 test("a guest's invite is read from Redis once, until it is forgotten", async () => {
   const { run, calls } = fakeRedis();
   const headers = await invited(run, "Lena");
-  const hgets = () => calls.filter(([cmd]) => cmd === "HGET").length;
+  const hgets = () => calls.filter(([cmd, key]) => cmd === "HGET" && key === "invites").length;
   await readerOf(reading(headers), run);
   await readerOf(reading(headers), run);
   assert.equal(hgets(), 1);
@@ -192,7 +198,7 @@ test("a read under way can't undo a revoke", async () => {
     return run(commands);
   });
   await readerOf(reading(headers), run);
-  assert.equal(calls.filter(([cmd]) => cmd === "HGET").length, 2);
+  assert.equal(calls.filter(([cmd, key]) => cmd === "HGET" && key === "invites").length, 2);
 });
 
 test("a name without an invite is not remembered", async () => {
@@ -200,7 +206,7 @@ test("a name without an invite is not remembered", async () => {
   const headers = { "x-hq-name": "Mara", "x-hq-invite": "wrong" };
   await readerOf(reading(headers), run);
   await readerOf(reading(headers), run);
-  assert.equal(calls.filter(([cmd]) => cmd === "HGET").length, 2);
+  assert.equal(calls.filter(([cmd, key]) => cmd === "HGET" && key === "invites").length, 2);
 });
 
 test("guests are limited per name and kind, the owner is not, and a Redis failure refuses", async () => {
@@ -217,11 +223,106 @@ test("guests are limited per name and kind, the owner is not, and a Redis failur
   assert.equal((await throttled(lena, "send", down))?.status, 503);
 });
 
+const withKey = (key: string) => new Request("http://hq.test", { headers: { authorization: `Bearer ${key}` } });
+
+test("an agent key works for a joining guest until it is replaced or revoked", async () => {
+  const { run } = fakeRedis();
+  await invited(run, "Zoë", "join");
+  const key = (await createAgentKey("Zoë", run))!;
+  forgetGuest("Zoë");
+  assert.equal(((await agentOf(withKey(key), run)) as Invite).name, "Zoë");
+  assert.equal(((await agentOf(withKey(key.slice(0, -1) + "x"), run)) as Response).status, 401);
+  assert.equal(((await agentOf(withKey(key.replace("Zo", "Lena")), run)) as Response).status, 401);
+
+  const newer = (await createAgentKey("Zoë", run))!;
+  forgetGuest("Zoë");
+  assert.equal(((await agentOf(withKey(key), run)) as Response).status, 401);
+  assert.equal(((await agentOf(withKey(newer), run)) as Invite).name, "Zoë");
+
+  await revokeInvite("Zoë", run);
+  forgetGuest("Zoë");
+  assert.equal(((await agentOf(withKey(newer), run)) as Response).status, 401);
+  assert.equal(await createAgentKey("Zoë", run), null);
+});
+
+test("an agent key is not an invite and an invite token is not an agent key", async () => {
+  const { run } = fakeRedis();
+  const headers = await invited(run, "Lena", "join");
+  const key = (await createAgentKey("Lena", run))!;
+  forgetGuest("Lena");
+  assert.equal(((await readerOf(reading({ ...headers, "x-hq-invite": key.split(".")[1] }), run)) as Response).status, 401);
+  assert.equal(((await agentOf(withKey(`Lena.${headers["x-hq-invite"]}`), run)) as Response).status, 401);
+});
+
+test("a watching guest's agent key stops working, and re-inviting voids it", async () => {
+  const { run } = fakeRedis();
+  await invited(run, "Lena", "join");
+  const key = (await createAgentKey("Lena", run))!;
+  await invited(run, "Lena", "join");
+  forgetGuest("Lena");
+  assert.equal(((await agentOf(withKey(key), run)) as Response).status, 401);
+  await invited(run, "Mara", "watch");
+  const watching = (await createAgentKey("Mara", run))!;
+  forgetGuest("Mara");
+  assert.equal(((await agentOf(withKey(watching), run)) as Response).status, 401);
+});
+
+test("the owner has no agent key, broken headers are refused, and a kicked guest's key stops", async () => {
+  const { run } = fakeRedis();
+  for (const bad of ["", "nodot", ".x", "%E0%A4%A.x", "Johan.x"]) assert.equal(((await agentOf(withKey(bad), run)) as Response).status, 401);
+  await invited(run, "Lena", "join");
+  const key = (await createAgentKey("Lena", run))!;
+  await run([["INCR", kickKey("Lena")]]);
+  forgetGuest("Lena");
+  assert.equal(((await agentOf(withKey(key), run)) as Response).status, 401);
+});
+
+test("the list says who has an agent key, and a stale key doesn't count", async () => {
+  const { run } = fakeRedis();
+  await invited(run, "Lena", "join");
+  await createAgentKey("Lena", run);
+  assert.equal((await listInvites(run))[0].agent, true);
+  await invited(run, "Lena", "join");
+  assert.equal((await listInvites(run))[0].agent, false);
+});
+
+test("a key written just after a revoke or re-invite can't bring anything back", async () => {
+  const { run } = fakeRedis();
+  await invited(run, "Lena", "join");
+  // The owner re-invites while a new key is on its way: the key was made for the old invite.
+  const racing = async (commands: (string | number)[][]) => {
+    if (commands[0][0] === "HSET") await invited(run, "Lena", "join");
+    return run(commands);
+  };
+  const key = (await createAgentKey("Lena", racing))!;
+  forgetGuest("Lena");
+  assert.equal(((await agentOf(withKey(key), run)) as Response).status, 401);
+  assert.equal((await listInvites(run))[0].name, "Lena");
+});
+
+test("a guest owns only the agents their key made, per garden, until re-invited or revoked", async () => {
+  const { run } = fakeRedis();
+  await addAgent("Lena", "a", "RedFox", run);
+  assert.equal(await ownsAgent("lena", "a", "RedFox", run), true);
+  assert.equal(await ownsAgent("Lena", "b", "RedFox", run), false);
+  assert.equal(await ownsAgent("Lena", "a", "BlueLake", run), false);
+  assert.equal(await ownsAgent("Mara", "a", "RedFox", run), false);
+  assert.equal(await countAgents("Lena", run), 1);
+  await invited(run, "Lena", "join");
+  assert.equal(await ownsAgent("Lena", "a", "RedFox", run), false);
+  await addAgent("Lena", "a", "RedFox", run);
+  await revokeInvite("Lena", run);
+  assert.equal(await ownsAgent("Lena", "a", "RedFox", run), false);
+});
+
 test("toInvite", () => {
   const known = ["home", "a", "b"];
   assert.deepEqual(toInvite({ name: " Lena ", role: "join", gardens: ["b", "home"] }, known), { name: "Lena", role: "join", gardens: ["home", "b"] }); // home first, where a guest lands
   assert.equal(toInvite({ name: "", role: "join", gardens: ["a"] }, known), "Say who to invite.");
   assert.equal(toInvite({ name: "watch", role: "join", gardens: ["a"] }, known), "Say who to invite.");
+  assert.equal(toInvite({ name: "Anna Maria", role: "join", gardens: ["a"] }, known), "Use one capitalized word as the name.");
+  assert.equal(toInvite({ name: "lena", role: "join", gardens: ["a"] }, known), "Use one capitalized word as the name.");
+  assert.deepEqual(toInvite({ name: "François", role: "join", gardens: ["a"] }, known), { name: "François", role: "join", gardens: ["a"] });
   assert.equal(toInvite({ name: "Lena", role: "admin", gardens: ["a"] }, known), "Pick watch or join.");
   assert.equal(toInvite({ name: "Lena", role: "join", gardens: [] }, known), "Pick at least one garden.");
   assert.equal(toInvite({ name: "Lena", role: "join", gardens: ["secret"] }, known), "No such garden.");
