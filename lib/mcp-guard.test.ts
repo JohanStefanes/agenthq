@@ -38,8 +38,9 @@ test("image links can't pull in server files, whatever the guest sends", () => {
 });
 
 test("reservations must be specific and short", () => {
-  for (const paths of [["**"], ["*"], ["./**"], ["/"], "app/**", [1]]) assert.match(call("file_reservation_paths", { project_key: "a", agent_name: "R", paths }) as string, /specific paths/);
+  for (const paths of [["**"], ["*"], ["./**"], ["/"], "app/**", [1], ["**/[a-zA-Z0-9_]*"], ["**/*.t*"], ["../x"], ["*/x"], ["x".repeat(201)], Array(21).fill("app/x")]) assert.match(call("file_reservation_paths", { project_key: "a", agent_name: "R", paths }) as string, /specific paths/);
   assert.match(call("macro_start_session", { human_key: "a", file_reservation_paths: ["**/*"] }) as string, /specific paths/);
+  for (const paths of [["app/**"], ["README.md"], [".github/x.yml"], ["src/lib/*.ts"]]) assert.equal(typeof call("file_reservation_paths", { project_key: "a", agent_name: "R", paths }), "object", String(paths));
   const ok = call("file_reservation_paths", { project_key: "a", agent_name: "R", paths: ["app/**"], ttl_seconds: 999999 }) as GuardedCall;
   assert.equal(ok.args.ttl_seconds, 3600);
   assert.equal("limit" in (call("list_agents", { project_key: "a", limit: "all" }) as GuardedCall).args, false);

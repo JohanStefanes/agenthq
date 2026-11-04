@@ -37,6 +37,8 @@ export function ownedTask(task: unknown, name: string) {
 // Upper bounds for numbers a guest sets. Anything else in these arguments is dropped.
 const MAX_NUMBER: Record<string, number> = { limit: 200, inbox_limit: 200, ttl_seconds: 3600, file_reservation_ttl_seconds: 3600, extend_seconds: 3600 };
 const RESERVES = ["paths", "file_reservation_paths"];
+const MAX_PATHS = 20;
+const SPECIFIC_PATH = /^\.?[A-Za-z0-9_-][A-Za-z0-9._-]*(\/|$)/;
 
 export type GuardedCall = { args: Record<string, unknown>; garden: Project; acting: string | null; creates: boolean; sends: boolean };
 
@@ -56,11 +58,11 @@ export function guardCall(tool: unknown, input: unknown, guest: string, gardens:
     if (names === undefined) continue;
     if (!Array.isArray(names) || names.some((n) => typeof n !== "string" || !PLAIN_NAME.test(n))) return `${list} must be a list of agent names in this project.`;
   }
-  // Reserving everything would stop every other agent in the garden from editing.
+  // Reserving everything would stop every other agent in the garden from editing, so a path starts with a real folder or file. And a few at a time, or one call could write thousands.
   for (const list of RESERVES) {
     const paths = raw[list];
     if (paths === undefined) continue;
-    if (!Array.isArray(paths) || paths.some((p) => typeof p !== "string" || !/[A-Za-z0-9]/.test(p))) return `${list} must be a list of specific paths, not everything.`;
+    if (!Array.isArray(paths) || paths.length > MAX_PATHS || paths.some((p) => typeof p !== "string" || p.length > 200 || !SPECIFIC_PATH.test(p))) return `${list} must be a list of at most ${MAX_PATHS} specific paths, starting with a folder or file name.`;
   }
   const args: Record<string, unknown> = { [keyArg(tool)]: tool === "macro_start_session" ? garden.human_key : garden.slug };
   for (const name of allowedArgs(tool).slice(1)) {

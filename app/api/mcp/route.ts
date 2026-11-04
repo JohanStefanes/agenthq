@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 const MAX_BODY = 1_000_000;
 const MAX_CALLS = 120;
 const MAX_NEW_AGENTS = 10;
-// In all, or one guest could push everyone else's agents off the board. A new link starts the count again.
+// In all, or one guest could fill a garden. A new link starts the count again.
 const MAX_AGENTS = 100;
 
 const answer = (id: unknown, result: unknown) => Response.json({ jsonrpc: "2.0", id: id ?? null, result });
