@@ -1344,14 +1344,18 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     try {
       const out = await invitesCall("POST", { name, role: inviting.role, gardens: inviting.gardens });
       const link = `${location.origin}/?as=${encodeURIComponent(out.name)}&invite=${encodeURIComponent(out.token)}`;
-      const copied = await navigator.clipboard.writeText(link).then(() => true, () => false);
-      setInviting((i) => i && { ...i, name: "", busy: false, link, copied });
+      setInviting((i) => i && { ...i, name: "", busy: false, link, copied: false });
       // Apart from the create, so a failing list can't lose the link: it is only shown once.
       const { invites } = await invitesCall("POST", {});
       setInviting((i) => i && { ...i, list: invites });
     } catch (err) {
       setInviting((i) => i && { ...i, busy: false, error: (err as Error).message });
     }
+  };
+  const copyInviteLink = async () => {
+    if (!inviting?.link) return;
+    const copied = await navigator.clipboard.writeText(inviting.link).then(() => true, () => false);
+    setInviting((i) => i && { ...i, copied, error: copied ? undefined : "Could not copy. Select the link and copy it yourself." });
   };
   const revokeInvite = async (name: string) => {
     if (!window.confirm(`Revoke ${name}'s invite for good? Their link stops working right away.`)) return;
@@ -2029,8 +2033,13 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
             {inviting.error && <p className="err" role="alert">⚠ {inviting.error}</p>}
             {inviting.link && (
               <>
-                <p className="ok">✓ {inviting.copied ? "Link copied." : "Send them this link."} It is only shown now, and anyone with it can enter as that person.</p>
-                <input readOnly value={inviting.link} onFocus={(e) => e.target.select()} aria-label="Invite link" />
+                <p className="ok">✓ Send them this link. It is only shown now, and anyone with it can enter as that person.</p>
+                <span className="invite-link">
+                  <input readOnly value={inviting.link} onFocus={(e) => e.target.select()} aria-label="Invite link" />
+                  <button type="button" className="hud-btn" onClick={copyInviteLink}>
+                    {inviting.copied ? "✓ Copied" : "Copy link"}
+                  </button>
+                </span>
               </>
             )}
             <span className="compose-buttons">
