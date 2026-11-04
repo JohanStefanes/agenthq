@@ -548,7 +548,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
   const [parent, setParent] = useState("");
   const [switching, setSwitching] = useState(false);
   const [pulses, setPulses] = useState<Record<string, Pulse>>({});
-  const hereSlug = garden ?? gardens.find((g) => g.home)?.slug ?? gardens[0]?.slug;
+  const hereSlug = garden ?? gardens[0]?.slug; // without one in the URL, home for the owner and the first on the invite for a guest
   // Agents elsewhere that need a human. Hidden gardens stay quiet, and this garden's show on its map.
   const waitingElsewhere = gardens.reduce((n, g) => n + (g.slug === hereSlug || g.hidden ? 0 : pulses[g.slug]?.asks ?? 0), 0);
   const [adding, setAdding] = useState<{ path: string; repo: string; busy?: boolean; error?: string } | null>(null);
@@ -1001,10 +1001,13 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
       if (document.visibilityState !== "visible") return;
       fetch("/api/gardens/pulse", { method: "POST", headers: { "Content-Type": "application/json", ...readHeaders() }, body: JSON.stringify({ password: talkKey }) })
         .then((res) => (res.ok ? res.json() : null))
+        // Failing says "no status" rather than keeping old news.
         .then((out: { pulses: Record<string, Pulse> } | null) => {
-          if (out && !gone) setPulses(out.pulses);
+          if (!gone) setPulses(out?.pulses ?? {});
         })
-        .catch(() => {});
+        .catch(() => {
+          if (!gone) setPulses({});
+        });
     };
     read();
     const id = setInterval(read, 30_000);

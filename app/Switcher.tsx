@@ -36,12 +36,20 @@ export default function Switcher({ gardens, here, pulses, owner, ago, arrange, o
   const [error, setError] = useState("");
   const panel = useRef<HTMLDivElement>(null);
 
-  // Takes focus for the search box, and hands it back to whatever opened the panel.
+  // Read while rendering, so the dev double run of the effect below can't mistake the search box for the opener.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
+  const focusSearch = () => panel.current?.querySelector<HTMLElement>(".switcher-search")?.focus();
+  // Takes focus for the search box, and hands it back to the opener unless a follow-up dialog already took it.
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    panel.current?.querySelector<HTMLElement>(".switcher-search")?.focus();
-    return () => opener?.focus();
-  }, []);
+    focusSearch();
+    return () => {
+      if (document.activeElement === document.body) opener?.focus();
+    };
+  }, [opener]);
+  // A row or button that vanished under the keyboard drops focus to the page, where keys would walk the player behind the panel.
+  useEffect(() => {
+    if (document.activeElement === document.body) focusSearch();
+  }, [gardens, renaming]);
 
   const q = query.trim().toLowerCase();
   const found = q ? gardens.filter((g) => g.name.toLowerCase().includes(q) || g.slug.includes(q)) : gardens.filter((g) => !g.hidden);
@@ -50,6 +58,7 @@ export default function Switcher({ gardens, here, pulses, owner, ago, arrange, o
   const movable = gardens.filter((g) => !g.home && !g.hidden);
 
   const change = async (c: Change) => {
+    if (busy) return false; // each change rewrites all the prefs, so one at a time
     setBusy(true);
     setError("");
     try {
@@ -69,7 +78,7 @@ export default function Switcher({ gardens, here, pulses, owner, ago, arrange, o
 
   // Up and down walk the search box and the projects, so switching works without the mouse.
   const walk = (e: KeyboardEvent) => {
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || (e.target as HTMLElement).closest(".garden-rename")) return;
     const stops = [...(panel.current?.querySelectorAll<HTMLElement>(".switcher-search, .garden-go") ?? [])];
     if (!stops.length) return;
     e.preventDefault();
@@ -84,7 +93,16 @@ export default function Switcher({ gardens, here, pulses, owner, ago, arrange, o
       <li key={g.slug} className={`garden-row${pulse?.asks ? " asks" : ""}`}>
         {renaming?.slug === g.slug ? (
           <form className="garden-rename" onSubmit={rename}>
-            <input autoFocus onFocus={(e) => e.target.select()} value={renaming.name} onChange={(e) => setRenaming({ ...renaming, name: e.target.value })} maxLength={40} placeholder="Empty: the folder's name" aria-label={`New name for ${g.name}`} />
+            <input
+              autoFocus
+              onFocus={(e) => e.target.select()}
+              // Esc leaves the rename, not the whole panel: stopping it here keeps it from HQ's window listener.
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.stopPropagation();
+                setRenaming(null);
+              }}
+              value={renaming.name} onChange={(e) => setRenaming({ ...renaming, name: e.target.value })} maxLength={40} placeholder="Empty: the folder's name" aria-label={`New name for ${g.name}`} />
             <button type="submit" className="hud-btn small" disabled={busy}>Save</button>
             <button type="button" className="hud-btn small" onClick={() => setRenaming(null)}>Cancel</button>
           </form>
@@ -98,13 +116,13 @@ export default function Switcher({ gardens, here, pulses, owner, ago, arrange, o
               <span className="garden-tools">
                 {!g.home && !g.hidden && (
                   <>
-                    <button type="button" className="hud-btn small" disabled={busy || place === 0} onClick={() => change({ order: movedOrder(gardens, g.slug, -1) })} aria-label={`Move ${g.name} up`} title="Move up">↑</button>
-                    <button type="button" className="hud-btn small" disabled={busy || place === movable.length - 1} onClick={() => change({ order: movedOrder(gardens, g.slug, 1) })} aria-label={`Move ${g.name} down`} title="Move down">↓</button>
+                    <button type="button" className="hud-btn small" disabled={place === 0} onClick={() => change({ order: movedOrder(gardens, g.slug, -1) })} aria-label={`Move ${g.name} up`} title="Move up">↑</button>
+                    <button type="button" className="hud-btn small" disabled={place === movable.length - 1} onClick={() => change({ order: movedOrder(gardens, g.slug, 1) })} aria-label={`Move ${g.name} down`} title="Move down">↓</button>
                   </>
                 )}
-                <button type="button" className="hud-btn small" disabled={busy} onClick={() => setRenaming({ slug: g.slug, name: g.name })} aria-label={`Rename ${g.name}`} title="Rename">✏️</button>
+                <button type="button" className="hud-btn small" onClick={() => setRenaming({ slug: g.slug, name: g.name })} aria-label={`Rename ${g.name}`} title="Rename">✏️</button>
                 {!g.home && (
-                  <button type="button" className="hud-btn small" disabled={busy} onClick={() => change({ slug: g.slug, hidden: !g.hidden })} aria-label={`${g.hidden ? "Show" : "Hide"} ${g.name}`} title={g.hidden ? "Show again" : "Hide from this list"}>
+                  <button type="button" className="hud-btn small" onClick={() => change({ slug: g.slug, hidden: !g.hidden })} aria-label={`${g.hidden ? "Show" : "Hide"} ${g.name}`} title={g.hidden ? "Show again" : "Hide from this list"}>
                     {g.hidden ? "👁" : "🙈"}
                   </button>
                 )}
@@ -128,7 +146,7 @@ export default function Switcher({ gardens, here, pulses, owner, ago, arrange, o
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && found[0]) location.assign(hrefOf(found[0]));
+          if (e.key === "Enter" && q && found[0] && !e.nativeEvent.isComposing) location.assign(hrefOf(found[0]));
         }}
         placeholder="Search…"
         spellCheck={false}
