@@ -1,8 +1,8 @@
 import { unstable_cache } from "next/cache";
 import { activity, type Activity } from "./activity";
 import { asking } from "./attention";
-import { getAgents, getHistory, getMessages, getProjects, getReservations, HOME, type Message } from "./agentmail";
-import { openGarden, type Project } from "./gardens";
+import { getAgents, getHistory, getInbox, getMessages, getProjects, getReservations, HOME, inboxOf, type Message } from "./agentmail";
+import { ACTIVE_MS, NO_PREFS, openGarden, pulseOf, type GardenPrefs, type Project, type Pulse } from "./gardens";
 import type { Invite } from "./invites";
 import { avatar } from "./avatar";
 import { owner, type Owner } from "./owner";
@@ -10,8 +10,6 @@ import { getOpenPRs, repoOf, workingOn, type PR } from "./prs";
 import { redact } from "./redact";
 import { redis } from "./talk";
 
-// Agents seen within this window count as working; after that they rest at the campfire.
-const ACTIVE_MS = 15 * 60 * 1000;
 // Agent Mail never forgets an agent, so one idle this long has almost certainly ended its session.
 const RETIRED_MS = 2 * 60 * 60 * 1000;
 const TOOL: Record<string, string> = { "claude-code": "Claude", codex: "Codex" };
@@ -63,6 +61,27 @@ export async function linkRepo(slug: string, repo: string) {
   await redis([["HSET", REPOS_KEY, slug, repo]]);
 }
 const linkedRepo = async (slug: string) => ((await redis([["HGET", REPOS_KEY, slug]]))[0] as string | null) ?? null;
+
+// How the owner arranged the gardens. One value, since only the owner writes it.
+const PREFS_KEY = "garden-prefs";
+export async function getGardenPrefs(): Promise<GardenPrefs> {
+  const [stored] = await redis([["GET", PREFS_KEY]]);
+  return typeof stored === "string" ? JSON.parse(stored) : NO_PREFS;
+}
+export const saveGardenPrefs = (prefs: GardenPrefs) => redis([["SET", PREFS_KEY, JSON.stringify(prefs)]]);
+
+// Every garden's status at once, on one inbox fetch, shared by every viewer. A garden whose agents can't be read is left out, not shown as quiet.
+export const getCachedPulses = unstable_cache(
+  async (): Promise<Record<string, Pulse>> => {
+    const [projects, inbox] = await Promise.all([getProjects(), getInbox()]);
+    const all = [HOME, ...projects.filter((p) => p.slug !== HOME.slug)];
+    const now = Date.now();
+    const rows = await Promise.all(all.map((p) => getAgents(p).then((agents) => [[p.slug, pulseOf(agents, inboxOf(inbox, p), now)] as const], () => [])));
+    return Object.fromEntries(rows.flat());
+  },
+  ["hq-pulses"],
+  { revalidate: 30 },
+);
 
 // The garden a reader asks for (?garden=slug unless given), or the response refusing it. A guest only gets the gardens on their invite and lands on the first.
 export async function gardenOf(req: Request, reader: "full" | Invite, slug = new URL(req.url).searchParams.get("garden")): Promise<Project | Response> {

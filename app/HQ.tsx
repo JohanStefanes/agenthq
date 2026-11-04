@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent } from "react";
 import { activity } from "@/lib/activity";
 import Fx from "./Fx";
-import { repoFromGitConfig, type Garden } from "@/lib/gardens";
+import { repoFromGitConfig, type Garden, type Pulse } from "@/lib/gardens";
 import { sheet, type Look, type Tool } from "./sprite";
 import { champ, feeling, hat, season, weather, type Weather } from "@/lib/mood";
 import { OWNER, type Owner } from "@/lib/owner";
@@ -11,6 +11,7 @@ import { feedOf, until } from "@/lib/panel";
 import { cleanName, type Player } from "@/lib/presence";
 import { setMuted, sfx, type Sound } from "@/lib/sfx";
 import Onboarding from "./Onboarding";
+import Switcher from "./Switcher";
 import { copyText, inviteMessage } from "@/lib/onboarding";
 import type { Invite, Role } from "@/lib/invites";
 import type { HQState, Hero, Past, Quest } from "@/lib/state";
@@ -545,6 +546,11 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
   const [inviting, setInviting] = useState<{ name: string; role: Role; gardens: string[]; list: (Invite & { agent: boolean })[]; link?: string; linkFor?: string; copied?: string; busy?: boolean; error?: string } | null>(null);
   const [gardens, setGardens] = useState<Garden[]>([]);
   const [parent, setParent] = useState("");
+  const [switching, setSwitching] = useState(false);
+  const [pulses, setPulses] = useState<Record<string, Pulse>>({});
+  const hereSlug = garden ?? gardens.find((g) => g.home)?.slug ?? gardens[0]?.slug;
+  // Agents elsewhere that need a human. Hidden gardens stay quiet, and this garden's show on its map.
+  const waitingElsewhere = gardens.reduce((n, g) => n + (g.slug === hereSlug || g.hidden ? 0 : pulses[g.slug]?.asks ?? 0), 0);
   const [adding, setAdding] = useState<{ path: string; repo: string; busy?: boolean; error?: string } | null>(null);
   // Reads this garden's data; the home garden takes the password or an invite, anything else needs the password.
   const readGarden = (path: string) =>
@@ -696,6 +702,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
         setCompose(null);
         setAdding(null);
         setInviting(null);
+        setSwitching(false);
         if (document.querySelector(".onboard")) closeOnboarding.current();
       } else if (document.querySelector(".agent-panel")) setPanel(null);
       else {
@@ -862,6 +869,8 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
         e.preventDefault();
       } else if (k === "e" || k === "enter" || k === " ") {
         if ((e.target as HTMLElement).closest("a")) return;
+        // Enter and Space belong to the switcher's button, or the keyboard couldn't open it while playing.
+        if (k !== "e" && (e.target as HTMLElement).closest(".garden-btn")) return;
         e.preventDefault();
         interact.current();
       }
@@ -981,6 +990,27 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
       .catch(() => {});
     return () => {
       gone = true;
+    };
+  }, [talkKey, role]);
+
+  // Every garden's status for the switcher, including the warning on its closed button. The server shares one fetch per 30 s.
+  useEffect(() => {
+    if (!talkKey && !role) return setPulses({});
+    let gone = false;
+    const read = () => {
+      if (document.visibilityState !== "visible") return;
+      fetch("/api/gardens/pulse", { method: "POST", headers: { "Content-Type": "application/json", ...readHeaders() }, body: JSON.stringify({ password: talkKey }) })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((out: { pulses: Record<string, Pulse> } | null) => {
+          if (out && !gone) setPulses(out.pulses);
+        })
+        .catch(() => {});
+    };
+    read();
+    const id = setInterval(read, 30_000);
+    return () => {
+      gone = true;
+      clearInterval(id);
     };
   }, [talkKey, role]);
 
@@ -1440,6 +1470,12 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     } catch (err) {
       if ((err as Error).name !== "AbortError") setAdding((a) => a && { ...a, error: (err as Error).message });
     }
+  };
+  const arrangeGardens = async (change: object) => {
+    const res = await fetch("/api/gardens", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...change, password: talkKey }) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(out.error ?? `HTTP ${res.status}`);
+    setGardens(out.gardens);
   };
   const addGarden = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -1996,6 +2032,22 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
           </form>
         )}
 
+        {switching && (
+          <Switcher
+            gardens={gardens}
+            here={hereSlug}
+            pulses={pulses}
+            owner={!!talkKey}
+            ago={(ts) => ago(ts, now)}
+            arrange={arrangeGardens}
+            onAdd={() => {
+              setSwitching(false);
+              setAdding({ path: "", repo: "" });
+            }}
+            onClose={() => setSwitching(false)}
+          />
+        )}
+
         {adding && (
           <form className="compose" onSubmit={addGarden} role="dialog" aria-label="Add a project">
             <b>🌱 Add a project</b>
@@ -2234,25 +2286,10 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
             </span>
           )}
           <span className="controls">
-            {gardens.length > 1 && (
-              <select
-                className="hud-btn"
-                aria-label="Garden"
-                title="Switch garden"
-                value={garden ?? gardens.find((g) => g.home)?.slug ?? gardens[0]?.slug}
-                // A fresh page, so no agent "walks" from one garden's map to the other's.
-                onChange={(e) => location.assign(gardens.find((g) => g.slug === e.target.value)?.home ? "/" : `/?garden=${encodeURIComponent(e.target.value)}`)}
-              >
-                {gardens.map((g) => (
-                  <option key={g.slug} value={g.slug}>
-                    🌱 {g.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            {talkKey && (
-              <button type="button" className="hud-btn" onClick={() => setAdding({ path: "", repo: "" })} title="Add a project" aria-label="Add a project">
-                ＋
+            {(talkKey || gardens.length > 1) && gardens.length > 0 && (
+              <button type="button" className="hud-btn garden-btn" onClick={() => setSwitching(!switching)} title="Switch or manage projects" aria-haspopup="dialog" aria-expanded={switching}>
+                <span>🌱 {gardens.find((g) => g.slug === hereSlug)?.name}</span>
+                {waitingElsewhere > 0 && <i className="garden-waiting" title={`${waitingElsewhere} agents in other projects need you`}>⚠ {waitingElsewhere}</i>} ▾
               </button>
             )}
             {guest && (

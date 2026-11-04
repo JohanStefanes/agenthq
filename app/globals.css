@@ -249,7 +249,9 @@ h1, h2, .logo, .sign, .tag, .stat { font-family: var(--font-title), ui-monospace
 .live.off { color: var(--bad); animation: blink 1s steps(2) infinite; }
 .summary { color: var(--text); }
 .controls { display: flex; gap: 6px; flex-wrap: wrap; margin-top: auto; }
-.controls select { max-width: 150px; text-overflow: ellipsis; }
+.garden-btn { display: inline-flex; align-items: center; gap: 6px; }
+.garden-btn span { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.garden-waiting { font-style: normal; color: #ffd75e; }
 .hud-btn { background: #0005; border: 1px solid var(--panel-edge); color: inherit; font: inherit; font-size: 17px; padding: 1px 8px; cursor: pointer; }
 .hud-btn:hover, .hud-btn:focus-visible { border-color: var(--text); outline: none; }
 .hint { color: #ffd75e; font-size: 17px; line-height: 1.1; }
@@ -347,6 +349,22 @@ h1, h2, .logo, .sign, .tag, .stat { font-family: var(--font-title), ui-monospace
 .compose .err { margin: 0; color: var(--bad); }
 .compose .ok { margin: 0; color: var(--good); }
 .compose-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.switcher { max-height: calc(100% - 32px); }
+.switcher-head { display: flex; justify-content: space-between; align-items: center; }
+.garden-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
+.garden-row { display: flex; align-items: center; gap: 6px; border: 2px solid var(--panel-edge); }
+.garden-row.asks { border-color: #ffd75e; }
+.garden-go { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 4px 8px; color: inherit; text-decoration: none; }
+.garden-go:hover, .garden-go:focus-visible { background: #fff1; outline: none; }
+.garden-go[aria-current="page"] { background: #ffd75e1a; }
+.garden-name, .garden-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compose .garden-status { color: var(--muted); }
+.compose .garden-status.on { color: var(--good); }
+.compose .garden-status.asks { color: #ffd75e; }
+.garden-tools { display: flex; flex: none; gap: 2px; padding-right: 4px; }
+.garden-rename { flex: 1; min-width: 0; display: flex; gap: 4px; padding: 4px; }
+.garden-rename input { flex: 1; min-width: 0; }
+.garden-none { color: var(--muted); padding: 4px 2px 0; }
 .compose fieldset { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 6px 8px; border: 3px solid var(--panel-edge); flex: none; }
 .compose fieldset + fieldset { max-height: 120px; overflow-y: auto; }
 .compose.invites { max-height: calc(100% - 32px); overflow-y: auto; }

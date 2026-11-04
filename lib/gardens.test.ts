@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { gardenName, likelyParent, openGarden, repoFromGitConfig, toGardens, toNewGarden } from "./gardens.ts";
+import { changedPrefs, gardenName, likelyParent, movedOrder, NO_PREFS, openGarden, pulseOf, repoFromGitConfig, toGardens, toNewGarden } from "./gardens.ts";
 
 const home = { slug: "home", human_key: "/dev/home-repo" };
 const other = { slug: "other", human_key: "/dev/Other/" };
@@ -18,6 +18,49 @@ test("toGardens puts home first", () => {
   const b = { slug: "b", human_key: "/b" };
   const a = { slug: "a", human_key: "/a" };
   assert.deepEqual(toGardens([b, home, a], home).map((g) => [g.slug, g.home]), [["home", true], ["a", false], ["b", false]]);
+});
+
+test("toGardens follows the owner's prefs, and home stays first", () => {
+  const [a, b, c] = ["a", "b", "c"].map((slug) => ({ slug, human_key: `/${slug}` }));
+  const prefs = { names: { b: "Bee" }, hidden: ["c", "home"], order: ["c", "b", "home"] };
+  const out = toGardens([a, b, c, home], home, prefs);
+  assert.deepEqual(out.map((g) => g.slug), ["home", "c", "b", "a"]); // a has no place yet, so it comes last
+  assert.equal(out[2].name, "Bee");
+  assert.deepEqual(out.map((g) => g.hidden), [false, true, false, false]); // home can't be hidden, even by old prefs
+  assert.equal(toGardens([{ slug: "constructor", human_key: "/x/constructor" }], home)[1].name, "constructor");
+});
+
+test("changedPrefs", () => {
+  const known = ["home", "a", "b"];
+  const change = (c: Parameters<typeof changedPrefs>[1], prefs = NO_PREFS) => changedPrefs(prefs, c, known, "home");
+  assert.deepEqual(change({ slug: "a", name: "  Nice " }), { ...NO_PREFS, names: { a: "Nice" } });
+  assert.deepEqual(change({ slug: "a", name: "" }, { ...NO_PREFS, names: { a: "Nice" } }), NO_PREFS);
+  assert.deepEqual(change({ slug: "a", hidden: true }), { ...NO_PREFS, hidden: ["a"] });
+  assert.deepEqual(change({ slug: "a", hidden: false }, { ...NO_PREFS, hidden: ["a", "b"] }), { ...NO_PREFS, hidden: ["b"] });
+  assert.deepEqual(change({ order: ["b", "a"] }), { ...NO_PREFS, order: ["b", "a"] });
+  for (const bad of [{ slug: "nope", name: "x" }, { name: "x" }, { slug: "a", name: "x".repeat(41) }, { slug: "a", name: "a\nb" }, { slug: "a", name: 5 }, { slug: "a" }, { slug: "a", hidden: "yes" }, { slug: "home", hidden: true }, { order: "a" }, { order: ["nope"] }, { order: ["a", "a"] }, { order: [{}] }])
+    assert.equal(typeof change(bad), "string", JSON.stringify(bad));
+});
+
+test("movedOrder only swaps visible neighbours", () => {
+  const g = (slug: string, flags = {}) => ({ slug, name: slug, home: false, hidden: false, ...flags });
+  const gardens = [g("home", { home: true }), g("a"), g("x", { hidden: true }), g("b"), g("c")];
+  assert.deepEqual(movedOrder(gardens, "b", -1), ["b", "a", "c", "x"]);
+  assert.deepEqual(movedOrder(gardens, "a", 1), ["b", "a", "c", "x"]); // past the hidden one
+  assert.deepEqual(movedOrder(gardens, "a", -1), ["a", "b", "c", "x"]); // already first, and never above home
+  assert.deepEqual(movedOrder(gardens, "c", 1), ["a", "b", "c", "x"]);
+});
+
+test("pulseOf", () => {
+  const now = Date.parse("2026-11-04T12:00:00Z");
+  const agents = [
+    { name: "Busy", last_active_ts: "2026-11-04T11:55:00Z" },
+    { name: "Gone", last_active_ts: "2026-11-04T08:00:00Z" },
+  ];
+  const ask = { sender: "Busy", subject: "please approve", excerpt: "", created_ts: "2026-11-04T11:50:00Z" };
+  assert.deepEqual(pulseOf(agents, [ask], now), { active: 1, asks: 1, last: "2026-11-04T11:55:00Z" });
+  assert.deepEqual(pulseOf(agents, [], now), { active: 1, asks: 0, last: "2026-11-04T11:55:00Z" });
+  assert.deepEqual(pulseOf([], [], now), { active: 0, asks: 0, last: null });
 });
 
 test("openGarden", async () => {

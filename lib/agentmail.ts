@@ -65,13 +65,18 @@ export async function getAgents(project: Project): Promise<Agent[]> {
   return JSON.parse(await rpc("tools/call", { name: "list_agents", arguments: { project_key: project.human_key, limit: 50 } }));
 }
 
-export async function getMessages(project: Project): Promise<Message[]> {
-  // Only the newest messages: the full inbox is ~1 MB and would eat the tunnel's bandwidth on every poll.
-  // shortcut: the inbox spans all gardens, so a quiet one can drop out behind busy ones; use a per-project endpoint if that happens.
+// Only the newest messages: the full inbox is ~1 MB and would eat the tunnel's bandwidth on every poll.
+// shortcut: the inbox spans all gardens, so a quiet one can drop out behind busy ones; use a per-project endpoint if that happens.
+export async function getInbox(): Promise<Message[]> {
   const res = await fetch(`${BASE}/mail/api/unified-inbox?limit=150`, { headers, cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!res.ok) throw new Error(`Agent Mail inbox: HTTP ${res.status}`);
-  const { messages } = (await res.json()) as { messages: Message[] };
-  return messages.filter((m) => m.project_slug === project.slug).slice(0, 30);
+  return ((await res.json()) as { messages: Message[] }).messages;
+}
+
+export const inboxOf = (inbox: Message[], project: Project) => inbox.filter((m) => m.project_slug === project.slug).slice(0, 30);
+
+export async function getMessages(project: Project): Promise<Message[]> {
+  return inboxOf(await getInbox(), project);
 }
 
 // Creates the project if it is new; safe to repeat. Anything but a project back means Agent Mail refused the path.
