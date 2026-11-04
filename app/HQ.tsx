@@ -10,6 +10,7 @@ import { OWNER, type Owner } from "@/lib/owner";
 import { feedOf, until } from "@/lib/panel";
 import { cleanName, type Player } from "@/lib/presence";
 import { setMuted, sfx, type Sound } from "@/lib/sfx";
+import type { Invite, Role } from "@/lib/invites";
 import type { HQState, Hero, Past, Quest } from "@/lib/state";
 import { MAX_TEXT, type Talk } from "@/lib/talk";
 
@@ -533,6 +534,10 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
   const [chatTab, setChatTab] = useState<"agents" | "team">("agents");
   const [talks, setTalks] = useState<Talk[]>([]);
   const [talkKey, setTalkKey] = useState("");
+  // What the server says this reader may do; a guest can join in or only watch.
+  const [role, setRole] = useState<"owner" | Role | null>(null);
+  const canJoin = !!talkKey || role === "join";
+  const [inviting, setInviting] = useState<{ name: string; role: Role; gardens: string[]; list: Invite[]; link?: string; copied?: boolean; busy?: boolean; error?: string } | null>(null);
   const [gardens, setGardens] = useState<Garden[]>([]);
   const [parent, setParent] = useState("");
   const [adding, setAdding] = useState<{ path: string; repo: string; busy?: boolean; error?: string } | null>(null);
@@ -546,6 +551,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     save("hq.invite", "");
     save("hq.me", "");
     setTalkKey("");
+    setRole(null);
     setMe(null);
     setOthers([]);
     prev.current = null;
@@ -683,6 +689,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
       if (document.querySelector(".compose")) {
         setCompose(null);
         setAdding(null);
+        setInviting(null);
       } else if (document.querySelector(".agent-panel")) setPanel(null);
       else {
         setDialog(null);
@@ -802,8 +809,6 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     setClock(Date.now());
     const tick = setInterval(() => setClock(Date.now()), 1000);
     const refresh = async () => {
-      // Only the password opens other gardens. Back home without touching a guest's invite, which still works there.
-      if (garden && !load("hq.talk")) return location.replace("/");
       if (!load("hq.talk") && !load("hq.invite")) return; // not signed in: nothing to ask for
       try {
         const res = await readGarden("/api/state");
@@ -812,8 +817,9 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
         // Wrong password or no such garden: back to the home garden, whose start screen asks to sign in.
         if (res.status === 401 || res.status === 404) return garden ? location.replace("/") : undefined;
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const next: HQState = await res.json();
+        const next: HQState & { role: "owner" | Role } = await res.json();
         if (!load("hq.talk") && !load("hq.invite")) return; // signed out while this was on its way
+        setRole(next.role);
         announce(prev.current, next);
         prev.current = next;
         setState(next);
@@ -922,7 +928,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
           playing
             ? {
                 method: "POST",
-                headers: { "Content-Type": "application/json", "x-hq-password": load("hq.talk") ?? "", "x-hq-invite": load("hq.invite") ?? "" },
+                headers: { "Content-Type": "application/json", ...readHeaders() },
                 body: JSON.stringify({ name: me, ...pos.current, face: el?.dataset.face ?? "r", walk: el?.dataset.walk ?? "" }),
                 cache: "no-store",
               }
@@ -954,11 +960,11 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     return () => clearInterval(id);
   }, [me, playing, garden]);
 
-  // The garden list needs the same password as the team chat.
+  // The password holder gets every garden, a guest the ones on their invite.
   useEffect(() => {
-    if (!talkKey) return setGardens([]);
+    if (!talkKey && !role) return setGardens([]);
     let gone = false;
-    fetch("/api/gardens", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: talkKey }) })
+    fetch("/api/gardens", { method: "POST", headers: { "Content-Type": "application/json", ...readHeaders() }, body: JSON.stringify({ password: talkKey }) })
       .then((res) => (res.ok ? res.json() : { gardens: [], parent: "" }))
       .then((out: { gardens: Garden[]; parent: string }) => {
         if (gone) return;
@@ -969,15 +975,15 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     return () => {
       gone = true;
     };
-  }, [talkKey]);
+  }, [talkKey, role]);
 
   // Team chat: once unlocked, fetch the messages while the tab is visible. The password is only remembered once it worked.
   useEffect(() => {
-    if (!talkKey) return;
+    if (!canJoin) return setTalks([]);
     const poll = async () => {
       if (document.hidden) return;
       try {
-        const res = await fetch("/api/talk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: talkKey }), cache: "no-store" });
+        const res = await fetch("/api/talk", { method: "POST", headers: { "Content-Type": "application/json", ...readHeaders() }, body: JSON.stringify({ password: talkKey, garden }), cache: "no-store" });
         const out = await res.json().catch(() => ({}));
         if (res.status === 401) {
           save("hq.talk", "");
@@ -986,7 +992,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
           return;
         }
         if (!res.ok) throw new Error(out.error ?? `HTTP ${res.status}`);
-        save("hq.talk", talkKey);
+        if (talkKey) save("hq.talk", talkKey);
         setTalks(out.talks);
         setTalkError("");
       } catch (err) {
@@ -996,7 +1002,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     poll();
     const id = setInterval(poll, TALK_POLL_MS);
     return () => clearInterval(id);
-  }, [talkKey]);
+  }, [talkKey, canJoin, garden]);
 
   // A new message from someone else plays a sound; reading the team tab marks everything as seen.
   useEffect(() => {
@@ -1312,20 +1318,48 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     }
   };
   // Admins: makes a link that lets one named person walk the map, and copies it.
-  const invite = async () => {
-    const typed = window.prompt("Who do you want to invite?")?.trim();
-    if (!typed) return;
+  const invitesCall = async (method: "POST" | "DELETE", body: object) => {
+    const res = await fetch("/api/invites", { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: talkKey, ...body }), cache: "no-store" });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(out.error ?? `HTTP ${res.status}`);
+    return out;
+  };
+  const openInvites = async () => {
+    const here = garden ?? gardens.find((g) => g.home)?.slug;
+    setInviting({ name: "", role: "watch", gardens: here ? [here] : [], list: [] });
+    try {
+      const { invites } = await invitesCall("POST", {});
+      setInviting((i) => i && { ...i, list: invites });
+    } catch (err) {
+      setInviting((i) => i && { ...i, error: (err as Error).message });
+    }
+  };
+  const createInvite = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const typed = inviting?.name.trim();
+    if (!inviting || !typed) return;
+    setInviting({ ...inviting, busy: true, error: undefined, link: undefined });
     // Same spelling as the "(Name)" tag in an agent's task, so their agents get their color.
     const name = typed[0].toUpperCase() + typed.slice(1).toLowerCase();
     try {
-      const res = await fetch("/api/presence", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: talkKey, name }) });
-      const out = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(out.error ?? `HTTP ${res.status}`);
+      const out = await invitesCall("POST", { name, role: inviting.role, gardens: inviting.gardens });
       const link = `${location.origin}/?as=${encodeURIComponent(out.name)}&invite=${encodeURIComponent(out.token)}`;
       const copied = await navigator.clipboard.writeText(link).then(() => true, () => false);
-      window.prompt(copied ? `Link for ${out.name} copied. Anyone with it can walk the map as ${out.name}:` : `Send ${out.name} this link:`, link);
+      setInviting((i) => i && { ...i, name: "", busy: false, link, copied });
+      // Apart from the create, so a failing list can't lose the link: it is only shown once.
+      const { invites } = await invitesCall("POST", {});
+      setInviting((i) => i && { ...i, list: invites });
     } catch (err) {
-      window.alert(`Could not invite ${name}: ${(err as Error).message}`);
+      setInviting((i) => i && { ...i, busy: false, error: (err as Error).message });
+    }
+  };
+  const revokeInvite = async (name: string) => {
+    if (!window.confirm(`Revoke ${name}'s invite for good? Their link stops working right away.`)) return;
+    try {
+      await invitesCall("DELETE", { name });
+      setInviting((i) => i && { ...i, list: i.list.filter((x) => x.name !== name), error: undefined });
+    } catch (err) {
+      setInviting((i) => i && { ...i, error: (err as Error).message });
     }
   };
   const toggleMute = () => {
@@ -1401,7 +1435,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     try {
       const res = await fetch("/api/send", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...readHeaders() },
         body: JSON.stringify({ to: compose, subject: f.get("subject"), body: f.get("body"), password: password.current, garden }),
       });
       const out = await res.json().catch(() => ({}));
@@ -1421,7 +1455,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
     const form = e.currentTarget;
     const text = String(new FormData(form).get("text") ?? "");
     try {
-      const res = await fetch("/api/talk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: talkKey, name: me, text }) });
+      const res = await fetch("/api/talk", { method: "POST", headers: { "Content-Type": "application/json", ...readHeaders() }, body: JSON.stringify({ password: talkKey, name: me, text, garden }) });
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.error ?? `HTTP ${res.status}`);
       setTalks((old) => [out.talk, ...old]);
@@ -1836,16 +1870,18 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
             )}
             {!replaying && (
               <div className="panel-actions">
-                <button
-                  type="button"
-                  className="hud-btn small"
-                  onClick={() => {
-                    setCompose(inspected.name);
-                    setSendState({ busy: false });
-                  }}
-                >
-                  ✉️ Message
-                </button>
+                {role !== "watch" && (
+                  <button
+                    type="button"
+                    className="hud-btn small"
+                    onClick={() => {
+                      setCompose(inspected.name);
+                      setSendState({ busy: false });
+                    }}
+                  >
+                    ✉️ Message
+                  </button>
+                )}
                 {visible.includes(inspected) && (
                   <button type="button" className="hud-btn small" aria-pressed={focus === inspected.name} onClick={() => setFocus(focus === inspected.name ? null : inspected.name)}>
                     🎯 {focus === inspected.name ? "Stop following" : "Follow"}
@@ -1913,11 +1949,11 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
 
         {compose && (
           <form className="compose" onSubmit={send}>
-            <b>✉️ To {compose}, as Human Overseer</b>
+            <b>✉️ To {compose}, as {role === "join" ? `${me} through the Human Overseer` : "Human Overseer"}</b>
             <small>Agents treat this as top priority and answer it first.</small>
             <input name="subject" placeholder="Subject" maxLength={200} required autoFocus aria-label="Subject" />
             <textarea name="body" placeholder="Message" maxLength={4000} rows={4} aria-label="Message" />
-            <input name="password" type="password" placeholder="HQ password" defaultValue={password.current} required aria-label="HQ password" />
+            {role !== "join" && <input name="password" type="password" placeholder="HQ password" defaultValue={password.current} required aria-label="HQ password" />}
             {sendState.error && <p className="err">⚠ {sendState.error}</p>}
             {sendState.ok && <p className="ok">✓ Sent</p>}
             <span className="compose-buttons">
@@ -1960,6 +1996,65 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
                 {adding.busy ? "Adding…" : "Add"}
               </button>
             </span>
+          </form>
+        )}
+
+        {inviting && (
+          <form className="compose invites" onSubmit={createInvite} role="dialog" aria-label="Invite someone">
+            <b>✉️ Invite someone</b>
+            <input autoFocus value={inviting.name} onChange={(e) => setInviting({ ...inviting, name: e.target.value })} placeholder="Name" maxLength={24} required aria-label="Name" />
+            <fieldset>
+              <legend>What they can do</legend>
+              <label>
+                <input type="radio" name="role" checked={inviting.role === "watch"} onChange={() => setInviting({ ...inviting, role: "watch" })} /> 👀 Watch: see the board and subjects, no message bodies
+              </label>
+              <label>
+                <input type="radio" name="role" checked={inviting.role === "join"} onChange={() => setInviting({ ...inviting, role: "join" })} /> 🤝 Join: read everything in their gardens, use the team chat, write to agents
+              </label>
+            </fieldset>
+            <fieldset>
+              <legend>Gardens they can see</legend>
+              {gardens.map((g) => (
+                <label key={g.slug}>
+                  <input
+                    type="checkbox"
+                    checked={inviting.gardens.includes(g.slug)}
+                    onChange={(e) => setInviting({ ...inviting, gardens: e.target.checked ? [...inviting.gardens, g.slug] : inviting.gardens.filter((s) => s !== g.slug) })}
+                  />{" "}
+                  🌱 {g.name}
+                </label>
+              ))}
+            </fieldset>
+            <small>Inviting a name again replaces their invite, and the old link stops working.</small>
+            {inviting.error && <p className="err" role="alert">⚠ {inviting.error}</p>}
+            {inviting.link && (
+              <>
+                <p className="ok">✓ {inviting.copied ? "Link copied." : "Send them this link."} It is only shown now, and anyone with it can enter as that person.</p>
+                <input readOnly value={inviting.link} onFocus={(e) => e.target.select()} aria-label="Invite link" />
+              </>
+            )}
+            <span className="compose-buttons">
+              <button type="button" className="hud-btn" onClick={() => setInviting(null)}>
+                Close
+              </button>
+              <button type="submit" className="hud-btn" disabled={inviting.busy || !inviting.gardens.length}>
+                {inviting.busy ? "Creating…" : "Create link"}
+              </button>
+            </span>
+            {inviting.list.length > 0 && (
+              <ul className="invite-list" aria-label="Invites">
+                {inviting.list.map((i) => (
+                  <li key={i.name}>
+                    <span>
+                      {i.role === "join" ? "🤝" : "👀"} {i.name} · {i.gardens.map((slug) => gardens.find((g) => g.slug === slug)?.name ?? slug).join(", ")}
+                    </span>
+                    <button type="button" className="kick" onClick={() => revokeInvite(i.name)} aria-label={`Revoke ${i.name}'s invite`}>
+                      Revoke
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </form>
         )}
 
@@ -2077,7 +2172,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
                 className="hud-btn"
                 aria-label="Garden"
                 title="Switch garden"
-                value={garden ?? gardens.find((g) => g.home)?.slug}
+                value={garden ?? gardens.find((g) => g.home)?.slug ?? gardens[0]?.slug}
                 // A fresh page, so no agent "walks" from one garden's map to the other's.
                 onChange={(e) => location.assign(gardens.find((g) => g.slug === e.target.value)?.home ? "/" : `/?garden=${encodeURIComponent(e.target.value)}`)}
               >
@@ -2094,7 +2189,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
               </button>
             )}
             {talkKey && (
-              <button type="button" className="hud-btn" onClick={invite} title="Invite someone" aria-label="Invite someone">
+              <button type="button" className="hud-btn" onClick={openInvites} title="Invite someone" aria-label="Invite someone">
                 ✉️
               </button>
             )}
@@ -2130,7 +2225,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
           </h2>
           {chatTab === "team" ? (
             <>
-              {talkKey ? (
+              {canJoin ? (
                 <form key="send" className="talk-form" onSubmit={sendTalk}>
                   <input name="text" maxLength={MAX_TEXT} required disabled={!canTalk} autoComplete="off" placeholder={canTalk ? `Write as ${me}…` : "Pick a player to write"} aria-label="Message to the team" />
                   <button type="submit" className="hud-btn small" disabled={!canTalk}>
@@ -2154,7 +2249,7 @@ export default function HQ({ initial, garden }: { initial: HQState | null; garde
               )}
               {talkError && <p className="talk-err">⚠ {talkError}</p>}
               <ul className="chat">
-                {talkKey && talks.length === 0 && !talkError && <li className="none">No messages yet.</li>}
+                {canJoin && talks.length === 0 && !talkError && <li className="none">No messages yet.</li>}
                 {talks.map((t) => (
                   <li key={t.id} style={tint(t.from)}>
                     <div className="line">

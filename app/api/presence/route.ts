@@ -1,5 +1,5 @@
-import { canPlay, inviteToken, kickKey, readerOf, refuse } from "@/lib/auth";
-import { isOwner } from "@/lib/owner";
+import { kickKey, readerOf, refuse } from "@/lib/auth";
+import type { Invite } from "@/lib/invites";
 import { gardenOf } from "@/lib/state";
 import { checkIn, cleanName, isKicked, kick, KICK_MS, prune, toPlayer, type Player } from "@/lib/presence";
 import { redis } from "@/lib/talk";
@@ -14,9 +14,9 @@ const rooms = new Map<string, Map<string, Player>>();
 const kicked = new Map<string, number>();
 
 // The players of the requested garden, or the response refusing it: other gardens need the password here too.
-async function roomOf(req: Request, now: number) {
+async function roomOf(req: Request, reader: "full" | Invite, now: number) {
   for (const [slug, players] of rooms) if (!prune(players, now).length) rooms.delete(slug);
-  const garden = await gardenOf(req).catch((e: Error) => Response.json({ error: e.message }, { status: 502 }));
+  const garden = await gardenOf(req, reader).catch((e: Error) => Response.json({ error: e.message }, { status: 502 }));
   if (garden instanceof Response) return garden;
   const room = rooms.get(garden.slug) ?? new Map<string, Player>();
   rooms.set(garden.slug, room);
@@ -28,7 +28,7 @@ export async function GET(req: Request) {
   const reader = await readerOf(req);
   if (reader instanceof Response) return reader;
   const now = Date.now();
-  const room = await roomOf(req, now);
+  const room = await roomOf(req, reader, now);
   return room instanceof Response ? room : Response.json({ players: prune(room, now) });
 }
 
@@ -39,25 +39,14 @@ export async function POST(req: Request) {
   if (!me) return Response.json({ error: "Send a name and a position." }, { status: 400 });
   if (isKicked(kicked, me.name, now)) return Response.json({ error: "You were kicked.", kicked: true }, { status: 403 });
   if (!process.env.HQ_PASSWORD) return Response.json({ error: "Playing is off: HQ_PASSWORD is not set.", denied: true }, { status: 503 });
-  // An invite needs no lockout, it cannot be guessed. Anything else is a password, and counts like one.
-  if (!canPlay(me.name, null, req.headers.get("x-hq-invite"))) {
-    const refused = await refuse(req, req.headers.get("x-hq-password"));
-    if (refused?.status === 401) return Response.json({ error: "Wrong password or invite.", denied: true }, { status: 403 });
-    if (refused) return refused;
+  const reader = await readerOf(req);
+  if (reader instanceof Response) {
+    if (reader.status === 401) return Response.json({ error: "Wrong password or invite.", denied: true }, { status: 403 });
+    return reader;
   }
-  const room = await roomOf(req, now);
-  return room instanceof Response ? room : Response.json({ players: checkIn(room, me, now) });
-}
-
-// Admins: the token for someone's invite link, behind HQ_PASSWORD.
-export async function PUT(req: Request) {
-  const { password, name } = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
-  if (!process.env.HQ_PASSWORD) return Response.json({ error: "Inviting is off: HQ_PASSWORD is not set." }, { status: 503 });
-  const refused = await refuse(req, password);
-  if (refused) return refused;
-  const clean = typeof name === "string" ? cleanName(name) : "";
-  if (!clean || clean === "watch" || isOwner(clean)) return Response.json({ error: "Say who to invite." }, { status: 400 });
-  return Response.json({ name: clean, token: inviteToken(clean) });
+  const room = await roomOf(req, reader, now);
+  // A guest walks under the invited name, whatever the request says.
+  return room instanceof Response ? room : Response.json({ players: checkIn(room, reader === "full" ? me : { ...me, name: reader.name }, now) });
 }
 
 // Admins: kick a player from every garden, behind HQ_PASSWORD.

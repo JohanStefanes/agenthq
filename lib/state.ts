@@ -2,8 +2,8 @@ import { unstable_cache } from "next/cache";
 import { activity, type Activity } from "./activity";
 import { asking } from "./attention";
 import { getAgents, getHistory, getMessages, getProjects, getReservations, HOME, type Message } from "./agentmail";
-import { readerOf, refuse } from "./auth";
 import { openGarden, type Project } from "./gardens";
+import type { Invite } from "./invites";
 import { avatar } from "./avatar";
 import { owner, type Owner } from "./owner";
 import { getOpenPRs, repoOf, workingOn, type PR } from "./prs";
@@ -64,25 +64,17 @@ export async function linkRepo(slug: string, repo: string) {
 }
 const linkedRepo = async (slug: string) => ((await redis([["HGET", REPOS_KEY, slug]]))[0] as string | null) ?? null;
 
-// The garden a request asks for (?garden=slug, password in the x-hq-password header), or the response refusing it.
-export async function gardenOf(req: Request): Promise<Project | Response> {
-  const slug = new URL(req.url).searchParams.get("garden");
-  // viewOf guards the home garden, so invited guests get there without the password.
-  const refused = !slug || slug === HOME.slug ? null : await refuse(req, req.headers.get("x-hq-password"));
-  if (refused && refused.status !== 401) return refused;
-  const garden = await openGarden(slug, HOME, !refused, getCachedProjects);
-  if (garden === 401) return Response.json({ error: "This garden needs the HQ password." }, { status: 401 });
-  if (garden === 404) return Response.json({ error: "No such garden." }, { status: 404 });
-  return garden;
+// The garden a reader asks for (?garden=slug unless given), or the response refusing it. A guest only gets the gardens on their invite and lands on the first.
+export async function gardenOf(req: Request, reader: "full" | Invite, slug = new URL(req.url).searchParams.get("garden")): Promise<Project | Response> {
+  const no = Response.json({ error: "No such garden." }, { status: 404 });
+  const want = reader === "full" ? slug : slug ?? reader.gardens[0];
+  if (reader !== "full" && !reader.gardens.includes(want!)) return no;
+  const garden = await openGarden(want, HOME, true, getCachedProjects);
+  return garden === 401 || garden === 404 ? no : garden;
 }
 
-// How much of a garden this request may read, or the response refusing a wrong password. Check access with gardenOf first.
-export async function viewOf(req: Request, garden: Project): Promise<"full" | "public" | Response> {
-  if (garden.slug !== HOME.slug) return "full";
-  const reader = await readerOf(req);
-  if (reader instanceof Response) return reader;
-  return reader === "full" ? "full" : "public";
-}
+// How much of a garden this reader sees: guests who can only watch get no message texts.
+export const viewOf = (reader: "full" | Invite) => (reader === "full" || reader.role === "join" ? "full" : "public");
 
 // Builds the whole board from Agent Mail and GitHub. Use getCachedState from pages and routes.
 export async function getState(garden: Project): Promise<HQState> {

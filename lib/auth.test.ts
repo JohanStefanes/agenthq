@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { inviteToken, ipOf, kickKey, lockoutKey, MAX_FAILS, readerOf, refuse } from "./auth.ts";
+import { askerOf, ipOf, kickKey, lockoutKey, MAX_FAILS, memberOf, readerOf, refuse } from "./auth.ts";
+import { createInvite, listInvites, revokeInvite, toInvite, type Invite, type Role } from "./invites.ts";
 
 const SECRET = "right-password";
 let nextIp = 0;
@@ -10,15 +11,20 @@ const request = () => new Request("http://hq.test", { headers: { "x-forwarded-fo
 // Just enough Redis for refuse.
 function fakeRedis() {
   const store = new Map<string, number>();
+  const hash = new Map<string, string>();
   const calls: (string | number)[][] = [];
   const run = async (commands: (string | number)[][]) => {
     calls.push(...commands);
-    return commands.map(([cmd, key]) => {
+    return commands.map(([cmd, key, field, value]) => {
       if (cmd === "GET") return store.get(String(key)) ?? null;
       if (cmd === "INCR") {
         store.set(String(key), (store.get(String(key)) ?? 0) + 1);
         return store.get(String(key));
       }
+      if (cmd === "HSET") hash.set(String(field), String(value));
+      if (cmd === "HGET") return hash.get(String(field)) ?? null;
+      if (cmd === "HDEL") hash.delete(String(field));
+      if (cmd === "HGETALL") return [...hash].flat();
       return 1;
     });
   };
@@ -102,27 +108,70 @@ test("the password reads everything, a wrong one is refused", async () => {
   assert.equal(((await readerOf(reading({ "x-hq-password": "nope" }), run)) as Response).status, 401);
 });
 
-test("an invite reads the guest view, for the name it was made for only", async () => {
+const invited = async (run: ReturnType<typeof fakeRedis>["run"], name: string, role: Role = "watch", gardens = ["home"]) => {
+  const token = await createInvite({ name, role, gardens }, 1, run);
+  return { "x-hq-name": encodeURIComponent(name), "x-hq-invite": token };
+};
+
+test("an invite reads as that guest, for the name it was made for only", async () => {
   const { run } = fakeRedis();
-  const invite = inviteToken("Zoë")!;
-  assert.equal(await readerOf(reading({ "x-hq-name": encodeURIComponent("Zoë"), "x-hq-invite": invite }), run), "guest");
-  assert.equal(((await readerOf(reading({ "x-hq-name": "Lena", "x-hq-invite": invite }), run)) as Response).status, 401);
-  assert.equal(((await readerOf(reading({ "x-hq-name": "%E0%A4%A", "x-hq-invite": invite }), run)) as Response).status, 401);
+  const headers = await invited(run, "Zoë", "join", ["a", "b"]);
+  assert.deepEqual(await readerOf(reading(headers), run), { name: "Zoë", role: "join", gardens: ["a", "b"], at: 1 });
+  assert.equal(((await readerOf(reading({ ...headers, "x-hq-name": "Lena" }), run)) as Response).status, 401);
+  assert.equal(((await readerOf(reading({ ...headers, "x-hq-name": "%E0%A4%A" }), run)) as Response).status, 401);
+  assert.equal(((await readerOf(reading({ ...headers, "x-hq-invite": "wrong" }), run)) as Response).status, 401);
 });
 
 test("an invite never reads as the owner", async () => {
   const { run } = fakeRedis();
-  const out = await readerOf(reading({ "x-hq-name": "Johan", "x-hq-invite": inviteToken("Johan")! }), run);
+  const out = await readerOf(reading(await invited(run, "Johan")), run);
   assert.equal((out as Response).status, 401);
+  assert.equal(toInvite({ name: "johan", role: "join", gardens: ["home"] }, ["home"]), "Say who to invite.");
+});
+
+test("a revoked invite stops reading, and inviting again voids the old link", async () => {
+  const { run } = fakeRedis();
+  const old = await invited(run, "Lena");
+  const fresh = await invited(run, "Lena");
+  assert.equal(((await readerOf(reading(old), run)) as Response).status, 401);
+  assert.equal(((await readerOf(reading(fresh), run)) as Invite).name, "Lena");
+  await revokeInvite("lena", run);
+  assert.equal(((await readerOf(reading(fresh), run)) as Response).status, 401);
+  assert.deepEqual(await listInvites(run), []);
+});
+
+test("the invite list holds no tokens or hashes", async () => {
+  const { run } = fakeRedis();
+  await invited(run, "Lena");
+  assert.deepEqual(await listInvites(run), [{ name: "Lena", role: "watch", gardens: ["home"], at: 1 }]);
 });
 
 test("a kicked guest's invite stops reading, and a Redis failure doesn't let it through", async () => {
   const { run } = fakeRedis();
-  const headers = { "x-hq-name": "Lena", "x-hq-invite": inviteToken("Lena")! };
-  await run([["INCR", kickKey("Lena")]]);
+  const headers = await invited(run, "Lena");
+  await run([["INCR", kickKey("lena")]]);
   assert.equal(((await readerOf(reading(headers), run)) as Response).status, 401);
   const down = async () => {
     throw new Error("down");
   };
   assert.equal(((await readerOf(reading(headers), down)) as Response).status, 503);
+});
+
+test("only joining guests and the password holder take part", async () => {
+  const { run } = fakeRedis();
+  assert.equal(((await memberOf(reading(await invited(run, "Lena", "watch")), "", run)) as Response).status, 403);
+  assert.equal(((await memberOf(reading(await invited(run, "Mara", "join")), "", run)) as Invite).name, "Mara");
+  assert.equal(await memberOf(reading({}), SECRET, run), "full");
+  assert.equal(((await memberOf(reading({}), "", run)) as Response).status, 401);
+  assert.equal(((await askerOf(reading({}), "nope", run)) as Response).status, 401);
+});
+
+test("toInvite", () => {
+  const known = ["home", "a", "b"];
+  assert.deepEqual(toInvite({ name: " Lena ", role: "join", gardens: ["b", "home"] }, known), { name: "Lena", role: "join", gardens: ["home", "b"] }); // home first, where a guest lands
+  assert.equal(toInvite({ name: "", role: "join", gardens: ["a"] }, known), "Say who to invite.");
+  assert.equal(toInvite({ name: "watch", role: "join", gardens: ["a"] }, known), "Say who to invite.");
+  assert.equal(toInvite({ name: "Lena", role: "admin", gardens: ["a"] }, known), "Pick watch or join.");
+  assert.equal(toInvite({ name: "Lena", role: "join", gardens: [] }, known), "Pick at least one garden.");
+  assert.equal(toInvite({ name: "Lena", role: "join", gardens: ["secret"] }, known), "No such garden.");
 });

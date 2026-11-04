@@ -1,21 +1,24 @@
-import { refuse } from "@/lib/auth";
+import { memberOf } from "@/lib/auth";
 import { cleanName } from "@/lib/presence";
-import { addTalk, recentTalks, toTalk } from "@/lib/talk";
+import { gardenOf } from "@/lib/state";
+import { addTalk, recentTalks, talksFor, toTalk } from "@/lib/talk";
 
 // Never prerender or cache: messages arrive all the time.
 export const dynamic = "force-dynamic";
 
-// The team chat, behind HQ_PASSWORD. With text it sends a message, without it returns the latest ones.
+// Each garden's team chat, for the password holder and guests invited to join there. With text it sends a message, without it returns the latest ones.
 // Always a POST, so the password stays in the body as it does for /api/send.
-// shortcut: everyone shares one password, so the sender's name is taken on trust; give each person a login if that ever matters.
+// A guest always writes under the invited name; only the password holder's name is taken on trust.
 export async function POST(req: Request) {
-  const { password, name, text } = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const { password, name, text, garden } = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   if (!process.env.HQ_PASSWORD) return Response.json({ error: "Chat is off: HQ_PASSWORD is not set." }, { status: 503 });
-  const refused = await refuse(req, password);
-  if (refused) return refused;
+  const member = await memberOf(req, password);
+  if (member instanceof Response) return member;
   try {
-    if (text === undefined) return Response.json({ talks: await recentTalks() });
-    const talk = toTalk(typeof name === "string" ? cleanName(name) : "", text, Date.now(), crypto.randomUUID());
+    const project = await gardenOf(req, member, typeof garden === "string" ? garden : null);
+    if (project instanceof Response) return project;
+    if (text === undefined) return Response.json({ talks: talksFor(await recentTalks(), project.slug, member === "full") });
+    const talk = toTalk(member !== "full" ? member.name : typeof name === "string" ? cleanName(name) : "", text, Date.now(), crypto.randomUUID(), project.slug);
     if (!talk) return Response.json({ error: "Pick a player and write something (max 1000)." }, { status: 400 });
     await addTalk(talk);
     return Response.json({ talk });

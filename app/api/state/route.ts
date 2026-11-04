@@ -1,3 +1,4 @@
+import { readerOf } from "@/lib/auth";
 import { publicState } from "@/lib/redact";
 import { gardenOf, getCachedState, viewOf } from "@/lib/state";
 
@@ -7,12 +8,13 @@ export const dynamic = "force-dynamic";
 // The live board, polled by every open tab. 502 tells the client the tunnel or Agent Mail is down.
 export async function GET(req: Request) {
   try {
-    const garden = await gardenOf(req);
+    const reader = await readerOf(req);
+    if (reader instanceof Response) return reader;
+    const garden = await gardenOf(req, reader);
     if (garden instanceof Response) return garden;
-    const view = await viewOf(req, garden);
-    if (view instanceof Response) return view;
     const state = await getCachedState(garden);
-    return Response.json(view === "full" ? state : publicState(state));
+    // The role comes along so a tab sees a changed invite without reloading.
+    return Response.json({ ...(viewOf(reader) === "full" ? state : publicState(state)), role: reader === "full" ? "owner" : reader.role });
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 502 });
   }

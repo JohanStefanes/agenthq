@@ -1,17 +1,20 @@
 // The team's own chat. Kept in Upstash Redis, so it works with the Mac off and across Vercel instances.
-export type Talk = { id: string; from: string; text: string; ts: number };
+export type Talk = { id: string; from: string; text: string; ts: number; garden?: string };
 
 export const MAX_TEXT = 1000;
 const KEEP = 200;
 const KEY = "talk";
 
 // A message from untrusted input, or null if it is not one. Watchers have no name to write under.
-export function toTalk(from: string, text: unknown, now: number, id: string): Talk | null {
+export function toTalk(from: string, text: unknown, now: number, id: string, garden: string): Talk | null {
   if (!from || from === "watch" || typeof text !== "string") return null;
   const clean = text.trim();
   if (!clean || clean.length > MAX_TEXT) return null;
-  return { id, from, text: clean, ts: now };
+  return { id, from, text: clean, ts: now, garden };
 }
+
+// What one reader sees in a garden. Messages from before chats had gardens stay with the owner: they may be about anything.
+export const talksFor = (talks: Talk[], garden: string, owner: boolean) => talks.filter((t) => t.garden === garden || (owner && !t.garden));
 
 export async function redis(commands: (string | number)[][]) {
   const res = await fetch(`${process.env.KV_REST_API_URL}/pipeline`, {
@@ -28,7 +31,7 @@ export async function redis(commands: (string | number)[][]) {
   return out.map((r) => r.result);
 }
 
-// Newest first.
+// Newest first. shortcut: one list for all gardens, so a busy garden can push out a quiet one's messages; use a key per garden if that happens.
 export async function recentTalks() {
   const [items] = await redis([["LRANGE", KEY, 0, KEEP - 1]]);
   return (items as string[]).map((s) => JSON.parse(s) as Talk);

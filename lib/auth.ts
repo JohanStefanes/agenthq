@@ -1,4 +1,5 @@
-import { createHash, createHmac, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { inviteLookup, matchInvite, type Invite } from "./invites.ts";
 import { isOwner } from "./owner.ts";
 import { redis } from "./talk.ts";
 
@@ -10,49 +11,45 @@ export function passwordOk(password: unknown) {
   return !!secret && typeof password === "string" && timingSafeEqual(digest(password), digest(secret));
 }
 
-// scrypt, because guests hold a token signed with this key: a plain hash would let them guess HQ_PASSWORD offline.
-// Cached since presence checks it every second; changing HQ_PASSWORD redeploys, which starts fresh and voids all invites.
-let inviteKey: Buffer | undefined;
+// Ignoring case, like the kick itself, so "lena" cannot get around a kicked "Lena".
+export const kickKey = (name: string) => `kicked:${name.toLowerCase()}`;
 
-// The token in an invite link. No store: it proves the owner invited this exact name.
-// shortcut: one invite can't be revoked (kick locks it out for an hour, a new HQ_PASSWORD voids all); store invites in Redis if that matters.
-export function inviteToken(name: string) {
-  const secret = process.env.HQ_PASSWORD;
-  if (!secret) return null;
-  inviteKey ??= scryptSync(secret, "agent-hq-invite", 32);
-  return createHmac("sha256", inviteKey).update(name).digest("base64url");
-}
-
-export function inviteOk(name: string, token: unknown) {
-  const expected = inviteToken(name);
-  return !!expected && typeof token === "string" && timingSafeEqual(digest(token), digest(expected));
-}
-
-// Only the password holder or someone invited walks the map. The owner's name can't be invited, so an invite never makes you the owner.
-export const canPlay = (name: string, password: unknown, invite: unknown) => passwordOk(password) || (!isOwner(name) && inviteOk(name, invite));
-
-export const kickKey = (name: string) => `kicked:${name}`;
-
-// Who is reading: the password holder sees everything, an invited guest the redacted view, anyone else gets the refusal.
+// Who is reading: the password holder is "full", an invited guest their invite, anyone else gets the refusal.
 // A guest's name comes URI-encoded, because headers can't carry every name.
-export async function readerOf(req: Request, run = redis): Promise<"full" | "guest" | Response> {
+export async function readerOf(req: Request, run = redis): Promise<"full" | Invite | Response> {
   const password = req.headers.get("x-hq-password");
-  if (!password) {
+  const token = req.headers.get("x-hq-invite");
+  if (!password && token) {
     let name = "";
     try {
       name = decodeURIComponent(req.headers.get("x-hq-name") ?? "");
     } catch {} // a broken name is just not invited
-    if (canPlay(name, null, req.headers.get("x-hq-invite"))) {
+    // The owner's name can't be invited, so an invite never makes you the owner.
+    if (name && !isOwner(name)) {
       // In Redis, because each route may run in its own instance. Fails closed like refuse.
       try {
-        const [kicked] = await run([["GET", kickKey(name)]]);
-        return kicked ? no("You were kicked.", 401) : "guest";
+        const [kicked, stored] = await run([["GET", kickKey(name)], inviteLookup(name)]);
+        const invite = matchInvite(stored, token);
+        if (invite) return kicked ? no("You were kicked.", 401) : invite;
       } catch {
         return no("The invite check is unavailable, try again soon.", 503);
       }
     }
   }
   return (await refuse(req, password, run)) ?? "full";
+}
+
+// Like readerOf, for routes that take the password in the body.
+export async function askerOf(req: Request, password: unknown, run = redis): Promise<"full" | Invite | Response> {
+  if (typeof password === "string" && password) return (await refuse(req, password, run)) ?? "full";
+  return readerOf(req, run);
+}
+
+// Who may take part: the password holder or a guest invited to join. Watching guests are refused.
+export async function memberOf(req: Request, password: unknown, run = redis): Promise<"full" | Invite | Response> {
+  const asker = await askerOf(req, password, run);
+  if (asker instanceof Response || asker === "full" || asker.role === "join") return asker;
+  return no("Your invite can only watch.", 403);
 }
 
 // Wrong passwords one address may try per window. A team that mistypes a few times is fine; guessing is not.

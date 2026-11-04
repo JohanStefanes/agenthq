@@ -1,4 +1,4 @@
-// A garden is one Agent Mail project on its own map. Invited guests only see the home garden; the others need the password.
+// A garden is one Agent Mail project on its own map. Invited guests only see the gardens on their invite.
 export type Project = { slug: string; human_key: string; created_at?: string };
 export type Garden = { slug: string; name: string; home: boolean };
 

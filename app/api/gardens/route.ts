@@ -1,21 +1,23 @@
 import { revalidateTag } from "next/cache";
 import { ensureProject, HOME } from "@/lib/agentmail";
-import { refuse } from "@/lib/auth";
+import { askerOf } from "@/lib/auth";
 import { likelyParent, toGardens, toNewGarden } from "@/lib/gardens";
 import { getCachedProjects, linkRepo } from "@/lib/state";
 
 // Never prerender: projects appear whenever an agent registers a new one.
 export const dynamic = "force-dynamic";
 
-// Every garden, behind HQ_PASSWORD: project names can be private. With a path it adds one first.
+// Every garden for the password holder, a guest only the ones on their invite: project names can be private. With a path, for the password holder only, it adds one first.
 // Always a POST, so the password stays in the body.
 export async function POST(req: Request) {
   const { password, path, repo } = ((await req.json().catch(() => null)) ?? {}) as Record<string, unknown>;
-  const refused = await refuse(req, password);
-  if (refused) return refused;
+  const asker = await askerOf(req, password);
+  if (asker instanceof Response) return asker;
+  if (asker !== "full" && path !== undefined) return Response.json({ error: "Only the owner can add a project." }, { status: 403 });
   try {
     if (path === undefined) {
       const projects = await getCachedProjects();
+      if (asker !== "full") return Response.json({ gardens: toGardens(projects, HOME).filter((g) => asker.gardens.includes(g.slug)), parent: "" });
       return Response.json({ gardens: toGardens(projects, HOME), parent: likelyParent(projects) });
     }
     const add = toNewGarden(path, repo);
