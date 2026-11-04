@@ -11,7 +11,7 @@ export function owner(agent: { program: string; task_description: string }): Own
   if (tag) return tag[1];
   if (/\bdion'?s\b/i.test(agent.task_description)) return "Dion";
   if (/\bjohan'?s\b/i.test(agent.task_description)) return "Johan";
-  if (agent.program === "codex") return "Dion";
-  if (agent.program === "claude-code") return "Johan";
+  if (/^codex/i.test(agent.program)) return "Dion"; // also "codex-cli" and "codex-cli via Smithers"
+  if (/^claude/i.test(agent.program)) return "Johan";
   return "?";
 }

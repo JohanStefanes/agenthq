@@ -14,6 +14,30 @@ export function passwordOk(password: unknown) {
 // Ignoring case, like the kick itself, so "lena" cannot get around a kicked "Lena".
 export const kickKey = (name: string) => `kicked:${name.toLowerCase()}`;
 
+// Presence checks a guest every second, so one Redis call per guest every few seconds instead. A revoke or kick reaches other instances this much later.
+const GUEST_CACHE_MS = 5000;
+// Only names with an invite are kept, so made-up names cannot fill memory.
+const guests = new Map<string, { kicked: unknown; stored: unknown; until: number }>();
+// Counts forgets, so a read already under way can't put back what a revoke or kick just removed.
+let forgets = 0;
+export const forgetGuest = (name: string) => {
+  forgets++;
+  guests.delete(name.toLowerCase());
+};
+
+async function guestRecord(name: string, run: typeof redis) {
+  const key = name.toLowerCase();
+  const now = Date.now();
+  const hit = guests.get(key);
+  if (hit && hit.until > now) return hit;
+  const before = forgets;
+  const [kicked, stored] = await run([["GET", kickKey(name)], inviteLookup(name)]);
+  const record = { kicked, stored, until: now + GUEST_CACHE_MS };
+  if (stored && before === forgets) guests.set(key, record);
+  else guests.delete(key);
+  return record;
+}
+
 // Who is reading: the password holder is "full", an invited guest their invite, anyone else gets the refusal.
 // A guest's name comes URI-encoded, because headers can't carry every name.
 export async function readerOf(req: Request, run = redis): Promise<"full" | Invite | Response> {
@@ -28,7 +52,7 @@ export async function readerOf(req: Request, run = redis): Promise<"full" | Invi
     if (name && !isOwner(name)) {
       // In Redis, because each route may run in its own instance. Fails closed like refuse.
       try {
-        const [kicked, stored] = await run([["GET", kickKey(name)], inviteLookup(name)]);
+        const { kicked, stored } = await guestRecord(name, run);
         const invite = matchInvite(stored, token);
         if (invite) return kicked ? no("You were kicked.", 401) : invite;
       } catch {
@@ -50,6 +74,22 @@ export async function memberOf(req: Request, password: unknown, run = redis): Pr
   const asker = await askerOf(req, password, run);
   if (asker instanceof Response || asker === "full" || asker.role === "join") return asker;
   return no("Your invite can only watch.", 403);
+}
+
+// What one guest may send per minute, per kind. Guests write to agents that obey them, and every message pushes out an old one.
+export const MAX_GUEST_WRITES = 20;
+
+// The response refusing this write, or null if it may go ahead. The owner has no limit. Fails closed like refuse.
+// shortcut: a fixed window, so up to twice the limit can pass around the turn of a minute; use a sliding window if that matters.
+export async function throttled(member: "full" | Invite, kind: "send" | "talk", run = redis): Promise<Response | null> {
+  if (member === "full") return null;
+  const key = `rate:${kind}:${member.name.toLowerCase()}:${Math.floor(Date.now() / 60_000)}`;
+  try {
+    const [count] = await run([["INCR", key], ["EXPIRE", key, 120, "NX"]]);
+    return Number(count) > MAX_GUEST_WRITES ? no("Too many messages. Try again in a minute.", 429) : null;
+  } catch {
+    return no("The limit check is unavailable, try again soon.", 503);
+  }
 }
 
 // Wrong passwords one address may try per window. A team that mistypes a few times is fine; guessing is not.

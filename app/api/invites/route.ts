@@ -1,5 +1,5 @@
 import { HOME } from "@/lib/agentmail";
-import { refuse } from "@/lib/auth";
+import { forgetGuest, refuse } from "@/lib/auth";
 import { toGardens } from "@/lib/gardens";
 import { createInvite, listInvites, revokeInvite, toInvite } from "@/lib/invites";
 import { cleanName } from "@/lib/presence";
@@ -19,7 +19,9 @@ export async function POST(req: Request) {
     const known = toGardens(await getCachedProjects(), HOME).map((g) => g.slug);
     const invite = toInvite(input, known);
     if (typeof invite === "string") return Response.json({ error: invite }, { status: 400 });
-    return Response.json({ name: invite.name, token: await createInvite(invite, Date.now()) });
+    const token = await createInvite(invite, Date.now());
+    forgetGuest(invite.name);
+    return Response.json({ name: invite.name, token });
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 502 });
   }
@@ -34,6 +36,7 @@ export async function DELETE(req: Request) {
   if (!clean) return Response.json({ error: "Say whose invite to revoke." }, { status: 400 });
   try {
     await revokeInvite(clean);
+    forgetGuest(clean);
     return Response.json({ ok: true });
   } catch (e) {
     return Response.json({ error: (e as Error).message }, { status: 502 });

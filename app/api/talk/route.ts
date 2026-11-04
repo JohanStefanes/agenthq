@@ -1,4 +1,4 @@
-import { memberOf } from "@/lib/auth";
+import { memberOf, throttled } from "@/lib/auth";
 import { cleanName } from "@/lib/presence";
 import { gardenOf } from "@/lib/state";
 import { addTalk, recentTalks, talksFor, toTalk } from "@/lib/talk";
@@ -18,6 +18,8 @@ export async function POST(req: Request) {
     const project = await gardenOf(req, member, typeof garden === "string" ? garden : null);
     if (project instanceof Response) return project;
     if (text === undefined) return Response.json({ talks: talksFor(await recentTalks(), project.slug, member === "full") });
+    const tooFast = await throttled(member, "talk");
+    if (tooFast) return tooFast;
     const talk = toTalk(member !== "full" ? member.name : typeof name === "string" ? cleanName(name) : "", text, Date.now(), crypto.randomUUID(), project.slug);
     if (!talk) return Response.json({ error: "Pick a player and write something (max 1000)." }, { status: 400 });
     await addTalk(talk);

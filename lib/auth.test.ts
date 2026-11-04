@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
-import { askerOf, ipOf, kickKey, lockoutKey, MAX_FAILS, memberOf, readerOf, refuse } from "./auth.ts";
+import { askerOf, forgetGuest, ipOf, kickKey, lockoutKey, MAX_FAILS, MAX_GUEST_WRITES, memberOf, readerOf, refuse, throttled } from "./auth.ts";
 import { createInvite, listInvites, revokeInvite, toInvite, type Invite, type Role } from "./invites.ts";
 
 const SECRET = "right-password";
@@ -33,6 +33,7 @@ function fakeRedis() {
 
 beforeEach(() => {
   process.env.HQ_PASSWORD = SECRET;
+  for (const name of ["Lena", "Mara", "Zoë", "Johan"]) forgetGuest(name);
 });
 
 test("ipOf takes the client's address", () => {
@@ -136,6 +137,7 @@ test("a revoked invite stops reading, and inviting again voids the old link", as
   assert.equal(((await readerOf(reading(old), run)) as Response).status, 401);
   assert.equal(((await readerOf(reading(fresh), run)) as Invite).name, "Lena");
   await revokeInvite("lena", run);
+  forgetGuest("lena");
   assert.equal(((await readerOf(reading(fresh), run)) as Response).status, 401);
   assert.deepEqual(await listInvites(run), []);
 });
@@ -150,10 +152,12 @@ test("a kicked guest's invite stops reading, and a Redis failure doesn't let it 
   const { run } = fakeRedis();
   const headers = await invited(run, "Lena");
   await run([["INCR", kickKey("lena")]]);
+  forgetGuest("lena");
   assert.equal(((await readerOf(reading(headers), run)) as Response).status, 401);
   const down = async () => {
     throw new Error("down");
   };
+  forgetGuest("lena");
   assert.equal(((await readerOf(reading(headers), down)) as Response).status, 503);
 });
 
@@ -164,6 +168,53 @@ test("only joining guests and the password holder take part", async () => {
   assert.equal(await memberOf(reading({}), SECRET, run), "full");
   assert.equal(((await memberOf(reading({}), "", run)) as Response).status, 401);
   assert.equal(((await askerOf(reading({}), "nope", run)) as Response).status, 401);
+});
+
+test("a guest's invite is read from Redis once, until it is forgotten", async () => {
+  const { run, calls } = fakeRedis();
+  const headers = await invited(run, "Lena");
+  const hgets = () => calls.filter(([cmd]) => cmd === "HGET").length;
+  await readerOf(reading(headers), run);
+  await readerOf(reading(headers), run);
+  assert.equal(hgets(), 1);
+  // Still checks the token every time, not just the name.
+  assert.equal(((await readerOf(reading({ ...headers, "x-hq-invite": "wrong" }), run)) as Response).status, 401);
+  forgetGuest("Lena");
+  await readerOf(reading(headers), run);
+  assert.equal(hgets(), 2);
+});
+
+test("a read under way can't undo a revoke", async () => {
+  const { run, calls } = fakeRedis();
+  const headers = await invited(run, "Lena");
+  await readerOf(reading(headers), async (commands) => {
+    forgetGuest("Lena"); // the owner revokes while this read waits for Redis
+    return run(commands);
+  });
+  await readerOf(reading(headers), run);
+  assert.equal(calls.filter(([cmd]) => cmd === "HGET").length, 2);
+});
+
+test("a name without an invite is not remembered", async () => {
+  const { run, calls } = fakeRedis();
+  const headers = { "x-hq-name": "Mara", "x-hq-invite": "wrong" };
+  await readerOf(reading(headers), run);
+  await readerOf(reading(headers), run);
+  assert.equal(calls.filter(([cmd]) => cmd === "HGET").length, 2);
+});
+
+test("guests are limited per name and kind, the owner is not, and a Redis failure refuses", async () => {
+  const { run } = fakeRedis();
+  const lena = { name: "Lena", role: "join", gardens: ["home"], at: 1 } as Invite;
+  for (let i = 0; i < MAX_GUEST_WRITES; i++) assert.equal(await throttled(lena, "send", run), null);
+  assert.equal((await throttled(lena, "send", run))?.status, 429);
+  assert.equal(await throttled(lena, "talk", run), null);
+  assert.equal(await throttled({ ...lena, name: "Mara" }, "send", run), null);
+  assert.equal(await throttled("full", "send", run), null);
+  const down = async () => {
+    throw new Error("down");
+  };
+  assert.equal((await throttled(lena, "send", down))?.status, 503);
 });
 
 test("toInvite", () => {

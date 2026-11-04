@@ -1,4 +1,4 @@
-import { kickKey, readerOf, refuse } from "@/lib/auth";
+import { forgetGuest, kickKey, readerOf, refuse } from "@/lib/auth";
 import type { Invite } from "@/lib/invites";
 import { gardenOf } from "@/lib/state";
 import { checkIn, cleanName, isKicked, kick, KICK_MS, prune, toPlayer, type Player } from "@/lib/presence";
@@ -61,6 +61,7 @@ export async function DELETE(req: Request) {
   kick(rooms.values(), kicked, clean, now);
   // What stops an invite from reading the board too; the map above only covers this instance's players.
   const stored = await redis([["SET", kickKey(clean), 1, "EX", KICK_MS / 1000]]).then(() => true, () => false);
+  forgetGuest(clean);
   if (!stored) return Response.json({ error: "Off the map, but their invite can still read the board. Try again." }, { status: 502 });
   return Response.json({ ok: true });
 }
