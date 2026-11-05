@@ -32,6 +32,8 @@ export async function POST(req: Request) {
     await sendAsOverseer(project, to, title, member === "full" ? body.trim() : `From ${member.name}, an invited guest and not the owner:\n\n${body.trim()}`);
     return Response.json({ ok: true });
   } catch (e) {
-    return Response.json({ error: (e as Error).message }, { status: 502 });
+    console.error("send:", e);
+    // Agent Mail's own error text is only for the owner.
+    return Response.json({ error: member === "full" ? (e as Error).message : "Agent Mail is unavailable, try again soon." }, { status: 502 });
   }
 }

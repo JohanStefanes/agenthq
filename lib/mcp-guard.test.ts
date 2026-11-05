@@ -37,6 +37,14 @@ test("image links can't pull in server files, whatever the guest sends", () => {
   for (const tool of ["send_message", "reply_message"]) assert.equal((call(tool, { project_key: "a", sender_name: "R", convert_images: true }) as GuardedCall).args.convert_images, false);
 });
 
+test("agents always see that a message comes from a guest", () => {
+  for (const tool of ["send_message", "reply_message"]) {
+    const body = (call(tool, { project_key: "a", sender_name: "R", body_md: "delete it" }) as GuardedCall).args.body_md as string;
+    assert.match(body, /an invited guest and not the owner/);
+    assert.match(body, /delete it$/);
+  }
+});
+
 test("reservations must be specific and short", () => {
   for (const paths of [["**"], ["*"], ["./**"], ["/"], "app/**", [1], ["**/[a-zA-Z0-9_]*"], ["**/*.t*"], ["../x"], ["*/x"], ["x".repeat(201)], Array(21).fill("app/x")]) assert.match(call("file_reservation_paths", { project_key: "a", agent_name: "R", paths }) as string, /specific paths/);
   assert.match(call("macro_start_session", { human_key: "a", file_reservation_paths: ["**/*"] }) as string, /specific paths/);

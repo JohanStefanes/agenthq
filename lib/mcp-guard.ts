@@ -74,6 +74,8 @@ export function guardCall(tool: unknown, input: unknown, guest: string, gardens:
   }
   // Agent Mail reads local files named in image links unless told not to.
   if (SENDS.has(tool)) args.convert_images = false;
+  // Agents obey messages, so they must see it comes from a guest, and the guest can't leave that out. Same wording as /api/send.
+  if (SENDS.has(tool) && typeof raw.body_md === "string") args.body_md = `From ${guest}, an invited guest and not the owner:\n\n${raw.body_md}`;
   const creates = CREATES.has(tool);
   if (creates) args.task_description = ownedTask(raw.task_description, guest);
   return { args, garden, acting: acting ? (raw[acting] as string) : null, creates, sends: SENDS.has(tool) };
