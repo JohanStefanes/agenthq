@@ -39,6 +39,8 @@ export default function Onboarding({ me, role, online, gardenSlug, gardenName, a
   }, [here, onArrive]);
 
   const createKey = async () => {
+    // One key per guest: a new one cuts off every tool set up with the old one.
+    if ((key || here) && !window.confirm("Make a new key? Every tool set up with your old key stops working until you set it up again. For a second tool, use the key you already have.")) return;
     setBusy(true);
     setError("");
     try {
@@ -122,7 +124,7 @@ export default function Onboarding({ me, role, online, gardenSlug, gardenName, a
                 {copied === "all" ? "✓ Copied, paste it into your agent" : "📋 Copy everything for my agent"}
               </button>
               <small>Or by hand:</small>
-              <small>1. Run this once. The key stays here until you reload; a new one replaces it.</small>
+              <small>1. Run this once. Use this same key for every tool. It stays here until you reload; a new one replaces it.</small>
               <button type="button" className="hud-btn small" onClick={createKey} disabled={busy}>
                 🔑 New key
               </button>
